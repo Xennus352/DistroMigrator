@@ -1,0 +1,143 @@
+name: Native platform build verification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ubuntu_x64:
+    name: Ubuntu x64 (AppImage + DEB)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.8.1
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+      - name: Install Ubuntu Tauri build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl wget file libxdo-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsc --noEmit
+      - run: pnpm build
+      - name: Build and validate Ubuntu bundles without updater payloads
+        run: |
+          pnpm tauri build --bundles appimage,deb --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          test -s src-tauri/target/release/bundle/deb/DistroMigrator_0.1.0_amd64.deb
+          find src-tauri/target/release/bundle/appimage -maxdepth 1 -type f -name '*.AppImage' -size +0c -print -quit | grep -q .
+
+  fedora_x64:
+    name: Fedora x64 (RPM + AppImage)
+    runs-on: [self-hosted, linux, x64, fedora]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.8.1
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+      - name: Check native Fedora build tools
+        run: |
+          test "$(. /etc/os-release && printf '%s' "$ID")" = fedora
+          pkg-config --exists gtk+-3.0 webkit2gtk-4.1 appindicator3-0.1 librsvg-2.0
+          command -v rpmbuild
+          command -v appimagetool
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsc --noEmit
+      - run: pnpm build
+      - name: Build and validate Fedora bundles without updater payloads
+        run: |
+          pnpm tauri build --bundles rpm,appimage --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          find src-tauri/target/release/bundle/rpm -maxdepth 1 -type f -name '*.rpm' -size +0c -print -quit | grep -q .
+          find src-tauri/target/release/bundle/appimage -maxdepth 1 -type f -name '*.AppImage' -size +0c -print -quit | grep -q .
+
+  arch_x64:
+    name: Arch x64 (native app + AppImage)
+    runs-on: [self-hosted, linux, x64, arch]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.8.1
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+      - name: Check native Arch build tools
+        run: |
+          test "$(. /etc/os-release && printf '%s' "$ID")" = arch
+          pkg-config --exists gtk+-3.0 webkit2gtk-4.1 appindicator3-0.1 librsvg-2.0
+          command -v appimagetool
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsc --noEmit
+      - run: pnpm build
+      - run: cargo fmt --all -- --check
+        working-directory: src-tauri
+      - run: cargo test --locked
+        working-directory: src-tauri
+      - run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: src-tauri
+      - name: Build and validate Arch AppImage without updater payloads
+        run: |
+          pnpm tauri build --bundles appimage --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          find src-tauri/target/release/bundle/appimage -maxdepth 1 -type f -name '*.AppImage' -size +0c -print -quit | grep -q .
+
+  windows_x64:
+    name: Windows x64 (NSIS + MSI)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.8.1
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsc --noEmit
+      - run: pnpm build
+      - run: cargo fmt --all -- --check
+        working-directory: src-tauri
+      - run: cargo test --locked
+        working-directory: src-tauri
+      - run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: src-tauri
+      - name: Build and validate Windows installers without updater payloads
+        shell: pwsh
+        run: |
+          pnpm tauri build --bundles nsis,msi --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          if (-not (Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe -ErrorAction SilentlyContinue)) { throw 'NSIS installer was not generated' }
+          if (-not (Get-ChildItem src-tauri/target/release/bundle/msi/*.msi -ErrorAction SilentlyContinue)) { throw 'MSI installer was not generated' }

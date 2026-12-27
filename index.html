@@ -6,17 +6,7 @@
     <link rel="apple-touch-icon" href="/brand/logo-v2-256.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>DistroMigrator</title>
-    <script>
-      (() => {
-        let saved;
-        try { saved = localStorage.getItem("distromigrator-theme"); } catch (_) { /* Storage can be unavailable. */ }
-        const theme = saved === "light" || saved === "dark"
-          ? saved
-          : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-        document.documentElement.dataset.theme = theme;
-        document.documentElement.style.colorScheme = theme;
-      })();
-    </script>
+    <script src="/theme-init.js"></script>
   </head>
 
   <body>

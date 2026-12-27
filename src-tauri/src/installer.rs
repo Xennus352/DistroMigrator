@@ -1,7 +1,49 @@
-use std::{process::Stdio, time::Duration};
+use std::{
+    process::Stdio,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
 
 use tauri::Emitter;
 use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::sync::Mutex;
+
+#[derive(Default)]
+pub struct InstallCoordinator {
+    active: Mutex<Option<(String, Arc<AtomicBool>)>>,
+}
+
+impl InstallCoordinator {
+    pub async fn begin(&self, job_id: &str) -> Result<Arc<AtomicBool>, String> {
+        let mut active = self.active.lock().await;
+        if active.is_some() {
+            return Err("Another installation is already running.".into());
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        *active = Some((job_id.to_string(), cancel.clone()));
+        Ok(cancel)
+    }
+
+    pub async fn finish(&self, job_id: &str) {
+        let mut active = self.active.lock().await;
+        if active.as_ref().is_some_and(|(id, _)| id == job_id) {
+            *active = None;
+        }
+    }
+
+    pub async fn cancel(&self, job_id: &str) -> Result<(), String> {
+        let active = self.active.lock().await;
+        let (_, flag) = active
+            .as_ref()
+            .filter(|(id, _)| id == job_id)
+            .ok_or("No matching installation is running.")?;
+        flag.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+}
 
 #[cfg(unix)]
 use crate::system::command_exists;
@@ -30,9 +72,25 @@ fn valid_package_for_manager(manager: &str, name: &str) -> bool {
                 && !package.is_empty()
                 && !package.contains('/')
                 && !name.contains(['@', ':'])
+                && category != "."
+                && category != ".."
+                && package != "."
+                && package != ".."
         }),
-        "apt" | "dnf" | "zypper" | "apk" | "pacman" | "yay" | "paru" | "xbps" | "winget"
-        | "choco" => !name.contains(['@', '/']),
+        "nix" => {
+            name.len() <= 128
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '+'))
+        }
+        "winget" => {
+            name.contains('.')
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+'))
+        }
+        "apt" | "dnf" | "zypper" | "apk" | "pacman" | "yay" | "paru" | "xbps" | "choco"
+        | "slackware-local" => !name.contains(['@', '/']),
         _ => true,
     }
 }
@@ -94,6 +152,18 @@ fn command_plan(manager: &str, packages: &[String]) -> Result<Vec<Vec<String>>, 
             args.extend(packages.iter().cloned());
             plan.push(args);
         }
+        "nix" => {
+            for package in packages {
+                plan.push(vec!["profile".into(), "install".into(), format!("nixpkgs#{package}")]);
+            }
+        }
+        "slackware-local" => {
+            for package in packages {
+                let archive = crate::packages::slackware_archive_for(package)
+                    .ok_or_else(|| format!("No local Slackware archive was found for `{package}`."))?;
+                plan.push(vec![archive.to_string_lossy().into_owned()]);
+            }
+        }
         "pacman" => {
             let mut args = vec!["-S".into(), "--needed".into(), "--noconfirm".into()];
             args.extend(packages.iter().cloned());
@@ -109,7 +179,6 @@ fn command_plan(manager: &str, packages: &[String]) -> Result<Vec<Vec<String>>, 
                 plan.push(vec![
                     "install".into(),
                     "--noninteractive".into(),
-                    "flathub".into(),
                     package.clone(),
                 ]);
             }
@@ -139,11 +208,7 @@ fn command_plan(manager: &str, packages: &[String]) -> Result<Vec<Vec<String>>, 
                 ]);
             }
         }
-        "scoop" => {
-            for package in packages {
-                plan.push(vec!["install".into(), package.clone()]);
-            }
-        }
+        "scoop" => return Err("Scoop installation is disabled because its command shim passes arguments through cmd.exe. Use a reviewed native installer outside DistroMigrator.".into()),
         "choco" => {
             for package in packages {
                 plan.push(vec!["install".into(), package.clone(), "-y".into()]);
@@ -184,10 +249,169 @@ fn command_plan(manager: &str, packages: &[String]) -> Result<Vec<Vec<String>>, 
     Ok(plan)
 }
 
+fn failed_summary(
+    request: &InstallRequest,
+    message: &str,
+    exit_code: Option<i32>,
+    verified: &[String],
+) -> InstallSummary {
+    InstallSummary {
+        job_id: request.job_id.clone(),
+        manager: request.manager.clone(),
+        packages: request.packages.clone(),
+        succeeded: false,
+        exit_code,
+        message: message.into(),
+        verified_packages: verified.to_vec(),
+        status: if !verified.is_empty() {
+            "partial"
+        } else if message == "Installation cancelled." {
+            "cancelled"
+        } else {
+            "failed"
+        }
+        .into(),
+    }
+}
+
+async fn verify_command(executable: &str, args: &[&str], expected: Option<&str>) -> bool {
+    let Some(path) = resolve_executable(executable) else {
+        return false;
+    };
+    if matches!(
+        path.extension().and_then(|ext| ext.to_str()),
+        Some("cmd" | "bat")
+    ) {
+        return false;
+    }
+    let mut command = crate::process::command(path);
+    let output = tokio::time::timeout(Duration::from_secs(30), command.args(args).output()).await;
+    match output {
+        Ok(Ok(output)) if output.status.success() => expected.is_none_or(|name| {
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .any(|line| line.split_whitespace().next() == Some(name))
+        }),
+        _ => false,
+    }
+}
+
+async fn verify_node_global(executable: &str, name: &str) -> bool {
+    let Some(path) = resolve_executable(executable) else {
+        return false;
+    };
+    if matches!(
+        path.extension().and_then(|ext| ext.to_str()),
+        Some("cmd" | "bat")
+    ) {
+        return false;
+    }
+    let mut command = crate::process::command(path);
+    let output = tokio::time::timeout(
+        Duration::from_secs(30),
+        command
+            .args(["list", "--global", "--json", "--depth=0"])
+            .output(),
+    )
+    .await;
+    let Ok(Ok(output)) = output else {
+        return false;
+    };
+    if !output.status.success() {
+        return false;
+    }
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&output.stdout) else {
+        return false;
+    };
+    if executable == "npm" {
+        value["dependencies"].get(name).is_some()
+    } else {
+        value.as_array().is_some_and(|entries| {
+            entries
+                .iter()
+                .any(|entry| entry["dependencies"].get(name).is_some())
+        })
+    }
+}
+
+async fn verify_installed(manager: &str, name: &str) -> bool {
+    match manager {
+        "apt" => verify_command("dpkg-query", &["-W", "-f=${Status}", name], Some("install")).await,
+        "dnf" | "zypper" => verify_command("rpm", &["-q", name], None).await,
+        "pacman" | "yay" | "paru" => verify_command("pacman", &["-Q", name], None).await,
+        "apk" => verify_command("apk", &["info", "-e", name], Some(name)).await,
+        "xbps" => verify_command("xbps-query", &["-p", "pkgver", name], None).await,
+        "emerge" => {
+            let Some((category, package)) = name.split_once('/') else {
+                return false;
+            };
+            let directory = std::path::Path::new("/var/db/pkg").join(category);
+            std::fs::read_dir(directory).ok().is_some_and(|entries| {
+                entries.flatten().any(|entry| {
+                    entry
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with(&format!("{package}-"))
+                })
+            })
+        }
+        "slackware-local" => {
+            let database = if std::path::Path::new("/var/lib/pkgtools/packages").is_dir() {
+                std::path::Path::new("/var/lib/pkgtools/packages")
+            } else {
+                std::path::Path::new("/var/log/packages")
+            };
+            crate::packages::scan_slackware_database(database)
+                .is_ok_and(|records| records.iter().any(|record| record.name == name))
+        }
+        "nix" => {
+            let Some(path) = resolve_executable("nix") else {
+                return false;
+            };
+            let mut command = crate::process::command(path);
+            let output = tokio::time::timeout(
+                Duration::from_secs(30),
+                command.args(["profile", "list", "--json"]).output(),
+            )
+            .await;
+            matches!(output, Ok(Ok(ref output)) if output.status.success() && crate::packages::parse_nix_profile(&String::from_utf8_lossy(&output.stdout)).is_ok_and(|names| names.iter().any(|candidate| candidate == name)))
+        }
+        "winget" => crate::packages::scan_winget_packages()
+            .await
+            .is_ok_and(|names| names.iter().any(|candidate| candidate == name)),
+        "choco" => {
+            let Some(path) = resolve_executable("choco") else {
+                return false;
+            };
+            let mut command = crate::process::command(path);
+            let output = tokio::time::timeout(
+                Duration::from_secs(30),
+                command.args(["list", "--limit-output"]).output(),
+            )
+            .await;
+            matches!(output, Ok(Ok(ref output)) if output.status.success() && {
+                String::from_utf8_lossy(&output.stdout).lines().any(|line| {
+                    line.split_once('|')
+                        .is_some_and(|(id, _)| id.eq_ignore_ascii_case(name))
+                })
+            })
+        }
+        "flatpak" => verify_command("flatpak", &["info", name], None).await,
+        "snap" => verify_command("snap", &["list", name], None).await,
+        "brew" => verify_command("brew", &["list", "--versions", name], Some(name)).await,
+        "pipx" => verify_command("pipx", &["list", "--short"], Some(name)).await,
+        "cargo" => verify_command("cargo", &["install", "--list"], Some(name)).await,
+        "uv" => verify_command("uv", &["tool", "list"], Some(name)).await,
+        "npm" | "pnpm" => verify_node_global(manager, name).await,
+        _ => false,
+    }
+}
+
 fn executable_for(manager: &str, args: &[String]) -> (String, Vec<String>) {
     let executable = match manager {
         "apt" => "apt-get".to_string(),
         "xbps" => "xbps-install".to_string(),
+        "slackware-local" => "installpkg".to_string(),
         _ => manager.to_string(),
     };
     let mut args = args.to_vec();
@@ -195,7 +419,7 @@ fn executable_for(manager: &str, args: &[String]) -> (String, Vec<String>) {
     #[cfg(unix)]
     if matches!(
         manager,
-        "apt" | "dnf" | "pacman" | "zypper" | "apk" | "xbps" | "emerge"
+        "apt" | "dnf" | "pacman" | "zypper" | "apk" | "xbps" | "emerge" | "slackware-local"
     ) && !running_as_root()
         && command_exists("pkexec")
     {
@@ -211,8 +435,8 @@ pub fn preview_package_install(
     manager: &str,
     packages: &[String],
 ) -> Result<Vec<CommandPreview>, String> {
-    if packages.is_empty() {
-        return Err("Select at least one package before previewing an install.".into());
+    if packages.is_empty() || packages.len() > 100 {
+        return Err("Select between 1 and 100 packages before previewing an install.".into());
     }
     for package in packages {
         if !valid_package_for_manager(manager, package) {
@@ -265,6 +489,7 @@ async fn stream_output<R>(
     request: InstallRequest,
     package: String,
     completed: u32,
+    last_output: Arc<std::sync::Mutex<String>>,
 ) where
     R: tokio::io::AsyncRead + Unpin,
 {
@@ -272,6 +497,9 @@ async fn stream_output<R>(
     while let Ok(Some(line)) = lines.next_line().await {
         let message = line.trim();
         if !message.is_empty() {
+            if let Ok(mut last) = last_output.lock() {
+                *last = message.chars().take(500).collect();
+            }
             emit_line(&app, &request, &package, "running", message, completed).await;
         }
     }
@@ -280,9 +508,20 @@ async fn stream_output<R>(
 pub async fn install_packages(
     app: tauri::AppHandle,
     request: InstallRequest,
+    cancel: Arc<AtomicBool>,
 ) -> Result<InstallSummary, String> {
     if request.packages.is_empty() {
         return Err("No packages were selected for installation.".into());
+    }
+    if request.packages.len() > 100
+        || request
+            .packages
+            .iter()
+            .collect::<std::collections::HashSet<_>>()
+            .len()
+            != request.packages.len()
+    {
+        return Err("An install batch must contain at most 100 distinct package names.".into());
     }
     for package in &request.packages {
         if !valid_package_for_manager(&request.manager, package) {
@@ -290,10 +529,16 @@ pub async fn install_packages(
         }
     }
 
+    #[cfg(windows)]
+    if request.manager == "choco" && unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() } == 0
+    {
+        return Err("Chocolatey system installs require administrator privileges. Restart DistroMigrator as Administrator, review the command preview, then retry.".into());
+    }
+
     #[cfg(unix)]
     if matches!(
         request.manager.as_str(),
-        "apt" | "dnf" | "pacman" | "zypper" | "apk" | "xbps" | "emerge"
+        "apt" | "dnf" | "pacman" | "zypper" | "apk" | "xbps" | "emerge" | "slackware-local"
     ) && !running_as_root()
         && !command_exists("pkexec")
     {
@@ -305,6 +550,7 @@ pub async fn install_packages(
     let total = request.packages.len() as u32;
     let mut completed = 0;
     let mut last_message = String::new();
+    let mut verified = Vec::<String>::new();
 
     emit_line(
         &app,
@@ -317,6 +563,14 @@ pub async fn install_packages(
     .await;
 
     for (command_index, args) in plan.into_iter().enumerate() {
+        if cancel.load(Ordering::SeqCst) {
+            return Ok(failed_summary(
+                &request,
+                "Installation cancelled.",
+                None,
+                &verified,
+            ));
+        }
         let (executable, args) = executable_for(&request.manager, &args);
         let Some(path) = resolve_executable(&executable) else {
             let message = format!("`{executable}` is not installed or is not on PATH.");
@@ -329,15 +583,19 @@ pub async fn install_packages(
                 completed,
             )
             .await;
-            return Ok(InstallSummary {
-                job_id: request.job_id,
-                manager: request.manager,
-                packages: request.packages,
-                succeeded: false,
-                exit_code: None,
-                message,
-            });
+            return Ok(failed_summary(&request, &message, None, &verified));
         };
+        if matches!(
+            path.extension().and_then(|ext| ext.to_str()),
+            Some("cmd" | "bat")
+        ) {
+            return Ok(failed_summary(
+                &request,
+                "Package manager resolves to a Windows batch shim; execution is blocked to protect package arguments.",
+                None,
+                &verified,
+            ));
+        }
 
         let mut command = crate::process::command(path);
         command
@@ -360,19 +618,13 @@ pub async fn install_packages(
                     completed,
                 )
                 .await;
-                return Ok(InstallSummary {
-                    job_id: request.job_id,
-                    manager: request.manager,
-                    packages: request.packages,
-                    succeeded: false,
-                    exit_code: None,
-                    message,
-                });
+                return Ok(failed_summary(&request, &message, None, &verified));
             }
         };
 
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
+        let last_output = Arc::new(std::sync::Mutex::new(String::new()));
         let package_label = if plan_length == 1 {
             if request.packages.len() == 1 {
                 request.packages[0].clone()
@@ -394,6 +646,7 @@ pub async fn install_packages(
                 request.clone(),
                 package_label.clone(),
                 completed,
+                last_output.clone(),
             )
         });
         let stderr_task = stderr.map(|reader| {
@@ -403,6 +656,7 @@ pub async fn install_packages(
                 request.clone(),
                 package_label.clone(),
                 completed,
+                last_output.clone(),
             )
         });
 
@@ -414,12 +668,85 @@ pub async fn install_packages(
         }
 
         let timeout_minutes = if request.manager == "emerge" { 240 } else { 30 };
-        let status = tokio::time::timeout(Duration::from_secs(60 * timeout_minutes), child.wait())
-            .await
-            .map_err(|_| format!("The installation timed out after {timeout_minutes} minutes."))?
-            .map_err(|error| format!("The package manager stopped unexpectedly: {error}"))?;
+        let started = Instant::now();
+        let status = loop {
+            if cancel.load(Ordering::SeqCst) {
+                let _ = child.kill().await;
+                let names = if plan_length == 1 {
+                    &request.packages[..]
+                } else {
+                    &request.packages[command_index..command_index + 1]
+                };
+                for name in names {
+                    if !verified.contains(name) && verify_installed(&request.manager, name).await {
+                        verified.push(name.clone());
+                    }
+                }
+                emit_line(
+                    &app,
+                    &request,
+                    &package_label,
+                    "failed",
+                    "Installation cancelled.",
+                    completed,
+                )
+                .await;
+                return Ok(failed_summary(
+                    &request,
+                    "Installation cancelled.",
+                    None,
+                    &verified,
+                ));
+            }
+            match tokio::time::timeout(Duration::from_millis(200), child.wait()).await {
+                Ok(Ok(status)) => break status,
+                Ok(Err(error)) => {
+                    return Ok(failed_summary(
+                        &request,
+                        &format!("Package manager wait failed: {error}"),
+                        None,
+                        &verified,
+                    ));
+                }
+                Err(_) => {}
+            }
+            if started.elapsed() >= Duration::from_secs(60 * timeout_minutes) {
+                let _ = child.kill().await;
+                let names = if plan_length == 1 {
+                    &request.packages[..]
+                } else {
+                    &request.packages[command_index..command_index + 1]
+                };
+                for name in names {
+                    if !verified.contains(name) && verify_installed(&request.manager, name).await {
+                        verified.push(name.clone());
+                    }
+                }
+                return Ok(failed_summary(
+                    &request,
+                    &format!("Installation timed out after {timeout_minutes} minutes."),
+                    None,
+                    &verified,
+                ));
+            }
+        };
 
         if status.success() {
+            let verify_names = if plan_length == 1 {
+                &request.packages[..]
+            } else {
+                &request.packages[command_index..command_index + 1]
+            };
+            for name in verify_names {
+                if !verify_installed(&request.manager, name).await {
+                    let message = format!(
+                        "`{name}` could not be verified as installed after the package manager exited successfully."
+                    );
+                    emit_line(&app, &request, name, "failed", &message, completed).await;
+                    return Ok(failed_summary(&request, &message, status.code(), &verified));
+                }
+                verified.push(name.clone());
+            }
             completed = if plan_length == 1 {
                 total
             } else {
@@ -437,10 +764,25 @@ pub async fn install_packages(
             .await;
         } else {
             let code = status.code();
+            let names = if plan_length == 1 {
+                &request.packages[..]
+            } else {
+                &request.packages[command_index..command_index + 1]
+            };
+            for name in names {
+                if !verified.contains(name) && verify_installed(&request.manager, name).await {
+                    verified.push(name.clone());
+                }
+            }
             last_message = match code {
                 Some(code) => format!("The package manager exited with code {code}."),
                 None => "The package manager was stopped before it could finish.".into(),
             };
+            if let Ok(output) = last_output.lock()
+                && !output.is_empty()
+            {
+                last_message.push_str(&format!(" Last output: {output}"));
+            }
             emit_line(
                 &app,
                 &request,
@@ -450,17 +792,18 @@ pub async fn install_packages(
                 completed,
             )
             .await;
-            return Ok(InstallSummary {
-                job_id: request.job_id,
-                manager: request.manager,
-                packages: request.packages,
-                succeeded: false,
-                exit_code: code,
-                message: last_message,
-            });
+            return Ok(failed_summary(&request, &last_message, code, &verified));
         }
     }
 
+    if cancel.load(Ordering::SeqCst) {
+        return Ok(failed_summary(
+            &request,
+            "Installation cancelled.",
+            None,
+            &verified,
+        ));
+    }
     Ok(InstallSummary {
         job_id: request.job_id,
         manager: request.manager,
@@ -468,6 +811,8 @@ pub async fn install_packages(
         succeeded: true,
         exit_code: Some(0),
         message: last_message,
+        verified_packages: verified,
+        status: "succeeded".into(),
     })
 }
 
@@ -479,11 +824,19 @@ mod tests {
     fn install_plans_cover_supported_native_managers() {
         let packages = vec!["Git.Git".to_string()];
         for manager in [
-            "apt", "dnf", "pacman", "zypper", "apk", "xbps", "emerge", "winget", "scoop", "choco",
+            "apt", "dnf", "pacman", "zypper", "apk", "xbps", "emerge", "nix", "winget", "choco",
         ] {
             let plan = command_plan(manager, &packages).unwrap();
             assert!(!plan.is_empty(), "{manager}");
-            assert!(plan.iter().flatten().any(|argument| argument == "Git.Git"));
+            let expected = if manager == "nix" {
+                "nixpkgs#Git.Git"
+            } else {
+                "Git.Git"
+            };
+            assert!(
+                plan.iter().flatten().any(|argument| argument == expected),
+                "{manager} plan should include {expected}"
+            );
         }
     }
 
@@ -498,5 +851,39 @@ mod tests {
         assert!(!valid_package_for_manager("emerge", "git"));
         assert!(valid_package_for_manager("emerge", "app-vcs/git"));
         assert!(!valid_package_for_manager("apt", "@world"));
+        assert!(!valid_package_for_manager("nix", "github:other/repo"));
+        assert!(command_plan("scoop", &["git".into()]).is_err());
+    }
+
+    #[tokio::test]
+    async fn only_one_installation_can_run_and_cancel_is_scoped() {
+        let coordinator = super::InstallCoordinator::default();
+        let flag = coordinator.begin("first").await.unwrap();
+        assert!(coordinator.begin("second").await.is_err());
+        assert!(coordinator.cancel("second").await.is_err());
+        coordinator.cancel("first").await.unwrap();
+        assert!(flag.load(std::sync::atomic::Ordering::SeqCst));
+        coordinator.finish("first").await;
+        assert!(coordinator.begin("second").await.is_ok());
+    }
+
+    #[test]
+    fn failed_summary_reports_partial_and_cancelled_states() {
+        let request = crate::models::InstallRequest {
+            job_id: "test".into(),
+            manager: "apt".into(),
+            packages: vec!["git".into(), "curl".into()],
+        };
+        let partial = super::failed_summary(
+            &request,
+            "Package manager exited with code 1",
+            Some(1),
+            &["git".into()],
+        );
+        assert_eq!(partial.status, "partial");
+        assert_eq!(partial.verified_packages, ["git"]);
+        assert!(!partial.succeeded);
+        let cancelled = super::failed_summary(&request, "Installation cancelled.", None, &[]);
+        assert_eq!(cancelled.status, "cancelled");
     }
 }

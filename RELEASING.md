@@ -1,23 +1,21 @@
 # Releasing DistroMigrator
 
-Updates are served from the latest published GitHub release of
-`Xennus352/DistroMigrator`. The app accepts only updates signed with the public
-key in `src-tauri/tauri.conf.json`.
+The desktop app checks the latest published release of `Xennus352/DistroMigrator` for updater packages signed by the key in `src-tauri/tauri.conf.json`. The companion DistroMigrator Panel reads that release for download links and accepts only assets with SHA-256 digests or entries in `CHECKSUMS.txt`.
 
-1. Save the generated private key from `/tmp/distromigrator-updater.key` in a
-   secure, durable location. Keep it out of the repository. Add its **full
-   contents** as the repository Actions secret `TAURI_SIGNING_PRIVATE_KEY`.
-   The generated key has an empty password, so no password secret is needed.
-2. Set the next version in `src-tauri/tauri.conf.json` and `package.json`.
-   Commit and push the changes, then push a matching `vX.Y.Z` tag.
-3. The release workflow builds and signs Windows and Linux artifacts,
-   uploads `latest.json`, and creates a draft GitHub release. Review the
-   assets, then publish the draft to make the update available to installed
-   apps.
-4. Test an installed copy of the previous version: open Settings, check for
-   updates, download the new version, and select **Restart now**. Confirm that
-   Settings shows the new installed version after restart.
+## Before a release
 
-The local sandbox cannot fetch AppImage packaging tools or access a graphical
-desktop. Verify the first release in GitHub Actions and on each target OS before
-announcing it.
+1. Run `pnpm install --frozen-lockfile`, `pnpm build`, and the validation commands in `README.md`. Resolve CI failures on both Linux and Windows. The native build jobs must produce AppImage, DEB, RPM, NSIS EXE and MSI packages.
+2. Keep the updater private key in secure storage outside Git. Set its full contents as the Actions secret `TAURI_SIGNING_PRIVATE_KEY`. Set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` only if the key is encrypted. A lost private key means existing installations cannot verify future automatic updates with the configured public key.
+3. Set the same version in `package.json` and `src-tauri/tauri.conf.json`, commit it, and push a matching `vX.Y.Z` tag.
+4. In GitHub Actions, manually run **Build and publish desktop release** with that existing tag. Pushing the tag alone does not start this workflow. The workflow validates the code, builds on native Linux and Windows runners, uploads the installers and signed updater payloads to a draft release, creates `latest.json` and `CHECKSUMS.txt`, then publishes the release.
+
+The release job has not been verified end to end in this workspace. Do not treat a passing compile as an installed-app test.
+
+## Verify publication
+
+1. Check that the published release contains nonempty AppImage, DEB, RPM, NSIS EXE, MSI, signed updater files, `latest.json`, and `CHECKSUMS.txt`.
+2. Download each installer and compare its SHA-256 hash with `CHECKSUMS.txt`. Install and launch the appropriate package on representative Windows, Debian/Ubuntu, Fedora/openSUSE and AppImage hosts. Exercise scanning, backup export/import and uninstall.
+3. On an installed copy of the previous version, check for an update, download it and restart. Confirm the installed version changed on both Linux and Windows.
+4. Open the Panel's `/downloads` page. Confirm that the newly published installers appear with the correct version, sizes and hashes and that every link downloads the expected file.
+
+The Panel also bundles older, unsigned Linux development packages. Replace or remove them when a verified public release supersedes them. Flatpak and macOS packages are outside the current release scope.

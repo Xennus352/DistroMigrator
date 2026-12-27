@@ -7,7 +7,7 @@ import {
   WarningCircleIcon,
 } from "@phosphor-icons/react";
 import type { BackupDocument, CommandPreview, RestoreItem, SystemInfo } from "../../types";
-import { importBackup, isNative, parseBackup, prepareRestore, previewInstall } from "../../lib/tauri";
+import { cancelInstallation, extractConfiguration, importBackup, isNative, parseBackup, prepareRestore, previewInstall } from "../../lib/tauri";
 import { useDynamicIsland } from "../dynamic-island/DynamicIslandContext";
 import { useInstallRunner } from "../installer/useInstallRunner";
 import { LiquidCard, LiquidPanel } from "../liquid-edges/LiquidPanel";
@@ -30,11 +30,13 @@ export function RestoreView({ targetSystem }: { targetSystem: SystemInfo | null 
   const [commands, setCommands] = useState<CommandPreview[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [importing, setImporting] = useState(false);
+  const [extracting, setExtracting] = useState(false);
   const [installing, setInstalling] = useState<string | null>(null);
   const [importedAt, setImportedAt] = useState(0);
   const [installedAt, setInstalledAt] = useState(0);
   const [doneManagers, setDoneManagers] = useState<Set<string>>(new Set());
   const installLock = useRef(false);
+  const activeJobId = useRef<string | null>(null);
   const installButtons = useRef<Record<string, HTMLButtonElement | null>>({});
   const importDone = useKeyedOneShot(importedAt || null);
   const installDone = useKeyedOneShot(installedAt || null);
@@ -50,6 +52,7 @@ export function RestoreView({ targetSystem }: { targetSystem: SystemInfo | null 
   });
 
   const handleImport = async () => {
+    if (installLock.current) return;
     setImporting(true);
     const id = island.push({
       id: "restore-import",
@@ -103,7 +106,7 @@ export function RestoreView({ targetSystem }: { targetSystem: SystemInfo | null 
     for (const item of items) {
       if (!item.supported || !selected.has(itemKey(item))) continue;
       const names = groups.get(item.targetManager) ?? [];
-      names.push(item.targetName);
+      if (!names.includes(item.targetName)) names.push(item.targetName);
       groups.set(item.targetManager, names);
     }
     let cancelled = false;
@@ -145,11 +148,13 @@ export function RestoreView({ targetSystem }: { targetSystem: SystemInfo | null 
 
   const installGroup = async (manager: string) => {
     if (installLock.current) return;
-    const packages = items
+    const packages = [...new Set(items
       .filter((item) => item.supported && item.targetManager === manager && selected.has(itemKey(item)))
-      .map((item) => item.targetName);
+      .map((item) => item.targetName))];
     if (!packages.length) return;
     installLock.current = true;
+    const jobId = `install-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    activeJobId.current = jobId;
     setDoneManagers((current) => {
       const next = new Set(current);
       next.delete(manager);
@@ -157,7 +162,7 @@ export function RestoreView({ targetSystem }: { targetSystem: SystemInfo | null 
     });
     setInstalling(manager);
     try {
-      const result = await runInstall(manager, packages);
+      const result = await runInstall(manager, packages, jobId);
       if (!result.succeeded) return;
       setDoneManagers((current) => new Set(current).add(manager));
       setInstalledAt(Date.now());
@@ -167,8 +172,20 @@ export function RestoreView({ targetSystem }: { targetSystem: SystemInfo | null 
       // The install runner reports the error in the status island.
     } finally {
       installLock.current = false;
+      activeJobId.current = null;
       setInstalling(null);
     }
+  };
+
+  const extractFiles = async () => {
+    if (!document || extracting) return;
+    setExtracting(true);
+    try {
+      const path = await extractConfiguration(document);
+      if (path) island.push({ kind: "success", title: "Configuration extracted", message: `Files were written to ${path}. Review them before applying settings.` });
+    } catch (error) {
+      island.push({ kind: "error", title: "Could not extract configuration", message: error instanceof Error ? error.message : String(error) });
+    } finally { setExtracting(false); }
   };
 
   return (
@@ -196,14 +213,14 @@ export function RestoreView({ targetSystem }: { targetSystem: SystemInfo | null 
             <span className="terminal-sheet"><TerminalWindowIcon size={22} weight="bold" /></span>
           </div>
           <div className="import-copy">
-            <h3>{document ? "Backup loaded and validated" : "Open a DistroMigrator backup"}</h3>
+            <h3>{document ? (document.metadata.schemaVersion === 2 ? "Backup loaded and integrity checked" : "Legacy backup loaded") : "Open a DistroMigrator backup"}</h3>
             <p>
               {document
                 ? `Created ${new Date(document.metadata.exportedAt).toLocaleString()} on ${document.metadata.sourceSystem.distro?.name ?? document.metadata.sourceSystem.os}.`
                 : "Choose a .md file exported by DistroMigrator. A dry-run appears before any package manager runs."}
             </p>
           </div>
-          <button className="button button-primary" onClick={handleImport} disabled={importing}>
+          <button className="button button-primary" onClick={handleImport} disabled={importing || installing !== null}>
             <FileArrowDownIcon size={15} weight="bold" /> {importing ? "Validating…" : document ? "Choose another backup" : "Import Markdown"}
           </button>
         </div>
@@ -215,7 +232,7 @@ export function RestoreView({ targetSystem }: { targetSystem: SystemInfo | null 
             <div><span>Source packages</span><strong className={importDone ? "is-tally-bump" : ""}>{items.length}</strong></div>
             <div><span>Selected</span><strong className={importDone ? "is-tally-bump" : ""}>{selected.size}</strong></div>
             <div><span>Target managers</span><strong className={importDone ? "is-tally-bump" : ""}>{new Set(items.map((item) => item.targetManager).filter(Boolean)).size}</strong></div>
-            <div><span>Config files (manual)</span><strong className={importDone ? "is-tally-bump" : ""}>{document.dotfiles.reduce((count, backup) => count + backup.entries.length, 0)}</strong></div>
+            <div><span>Config files</span><strong className={importDone ? "is-tally-bump" : ""}>{document.dotfiles.reduce((count, backup) => count + backup.entries.length, 0)}</strong></div>
           </div>
           {warnings.length > 0 && (
             <div className="scan-warnings" role="status">
@@ -225,7 +242,8 @@ export function RestoreView({ targetSystem }: { targetSystem: SystemInfo | null 
           {document.dotfiles.some((backup) => backup.entries.length > 0) && (
             <p className="restore-config-note">
               <Doodle kind="folder" size={18} />
-              Configuration contents are in the Markdown backup. Review and copy them manually; this restore installs packages only.
+              Configuration contents can be extracted to a new folder for review. Applying them to applications remains manual.
+              {isNative && <button className="button button-small" type="button" onClick={extractFiles} disabled={extracting || installing !== null}>{extracting ? "Extracting…" : "Extract config files"}</button>}
             </p>
           )}
 
@@ -256,6 +274,7 @@ export function RestoreView({ targetSystem }: { targetSystem: SystemInfo | null 
                       <span className="manager-name">{manager}</span>
                       <span>{group.filter((item) => selected.has(itemKey(item))).length} selected</span>
                       {doneManagers.has(manager) && <CompleteCheck on={installDone} size={16} />}
+                      {installing === manager && <button className="button button-small" type="button" onClick={() => { if (activeJobId.current) void cancelInstallation(activeJobId.current).catch((error) => island.push({ kind: "error", title: "Could not cancel installation", message: error instanceof Error ? error.message : String(error) })); }}>Cancel installation</button>}
                       {manager !== "unavailable" && (
                         <button
                           ref={(node) => { installButtons.current[manager] = node; }}

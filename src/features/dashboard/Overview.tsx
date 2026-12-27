@@ -1,17 +1,31 @@
-import { ArrowRightIcon, CheckCircleIcon, ExportIcon, FileArrowDownIcon, PackageIcon } from "@phosphor-icons/react";
-import type { ScanResult, SystemInfo } from "../../types";
+import { useState } from "react";
+import { ArrowRightIcon, CheckCircleIcon, ExportIcon, FileArrowDownIcon, PackageIcon, ShieldCheckIcon } from "@phosphor-icons/react";
+import type { BackupHistoryEntry, ScanResult, SystemInfo } from "../../types";
+import { isNative, verifyBackupHistory } from "../../lib/tauri";
 import { LiquidPanel } from "../liquid-edges/LiquidPanel";
 
 export type AppView = "overview" | "scan" | "restore" | "settings";
 
-export function Overview({ system, scan, onNavigate }: {
+export function Overview({ system, scan, history, onNavigate }: {
   system: SystemInfo | null;
   scan: ScanResult | null;
+  history: BackupHistoryEntry[];
   onNavigate: (view: AppView) => void;
 }) {
+  const [verification, setVerification] = useState<Record<string, { busy?: boolean; message: string; ok: boolean; warning?: boolean }>>({});
   const host = system?.distro?.name ?? system?.os ?? "Your computer";
   const managers = system?.packageManagers.filter((manager) => manager.available) ?? [];
   const configCount = scan?.dotfiles.reduce((count, backup) => count + backup.entries.length, 0) ?? 0;
+
+  const verify = async (entry: BackupHistoryEntry) => {
+    setVerification((current) => ({ ...current, [entry.id]: { busy: true, ok: false, message: "Checking backup file…" } }));
+    try {
+      const result = await verifyBackupHistory(entry.path);
+      setVerification((current) => ({ ...current, [entry.id]: { ok: true, warning: !result.verified, message: result.message } }));
+    } catch (error) {
+      setVerification((current) => ({ ...current, [entry.id]: { ok: false, message: error instanceof Error ? error.message : String(error) } }));
+    }
+  };
 
   return (
     <div className="view-stack overview-view">
@@ -43,6 +57,25 @@ export function Overview({ system, scan, onNavigate }: {
         <div><span>Packages scanned</span><strong>{scan?.packages.length ?? "—"}</strong></div>
         <div><span>Config files</span><strong>{scan ? configCount : "—"}</strong></div>
       </div>
+
+      {isNative && <LiquidPanel className="backup-history-panel" accent="violet">
+        <div className="panel-heading">
+          <div><span className="section-kicker">Backup history</span><h3>Your saved snapshots</h3></div>
+          <span className="detected-count"><ShieldCheckIcon size={16} /> {history.length} saved</span>
+        </div>
+        {history.length ? <div className="backup-history-list">
+          {history.slice(0, 8).map((entry) => {
+            const state = verification[entry.id];
+            const filename = entry.path.replaceAll("\\", "/").split("/").pop() || entry.path;
+            return <div className="backup-history-row" key={entry.id}>
+              <span className={`backup-history-mark${state?.ok && !state.warning ? " is-valid" : ""}${state?.warning ? " is-warning" : ""}`}><FileArrowDownIcon size={17} weight="bold" /></span>
+              <span className="backup-history-file"><strong title={entry.path}>{filename}</strong><small>{new Date(entry.savedAt).toLocaleString()} · {entry.packageCount} packages · {entry.configurationCount} config files</small>{state && <small className={state.warning ? "backup-verify-warning" : state.ok ? "backup-verify-ok" : "backup-verify-error"} role="status">{state.message}</small>}</span>
+              <button className="button button-quiet" onClick={() => void verify(entry)} disabled={state?.busy}>{state?.busy ? "Verifying…" : "Verify file"}</button>
+            </div>;
+          })}
+        </div> : <div className="backup-history-empty"><span>No saved backups yet.</span><button className="button button-quiet" onClick={() => onNavigate("scan")}>Create your first backup <ArrowRightIcon size={14} /></button></div>}
+        <p className="backup-history-footnote">History stores file locations and counts. Verification reads the selected backup file and checks its structure and integrity.</p>
+      </LiquidPanel>}
 
       <LiquidPanel className="toolchain-panel" accent="cyan">
         <div className="panel-heading">

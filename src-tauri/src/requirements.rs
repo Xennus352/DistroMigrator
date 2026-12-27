@@ -172,12 +172,7 @@ fn known_windows_program(name: &str) -> Option<PathBuf> {
                 .join("WindowsApps")
                 .join("winget.exe")
         }),
-        "scoop" => env::var_os("USERPROFILE").map(|root| {
-            PathBuf::from(root)
-                .join("scoop")
-                .join("shims")
-                .join("scoop.cmd")
-        }),
+        "scoop" => None,
         "choco" => env::var_os("ProgramData").map(|root| {
             PathBuf::from(root)
                 .join("chocolatey")
@@ -262,13 +257,13 @@ async fn windows_requirements() -> Vec<RequirementInfo> {
         (
             "scoop",
             "Scoop",
-            "User-level package manager, installed from the official get.scoop.sh script.",
-            true,
+            "User-level package manager; install manually after reviewing the official instructions.",
+            false,
         ),
         (
             "choco",
             "Chocolatey",
-            "System package manager. Installation asks for administrator approval (UAC).",
+            "System package manager; install manually with administrator approval.",
             false,
         ),
     ];
@@ -288,13 +283,19 @@ async fn windows_requirements() -> Vec<RequirementInfo> {
             installed,
             version: version.unwrap_or_default(),
             detail: if installed {
-                "Ready to scan and install packages.".into()
+                if id == "scoop" {
+                    "Ready to scan packages; automatic installation is disabled.".into()
+                } else {
+                    "Ready to scan and install packages.".into()
+                }
             } else {
                 detail.into()
             },
-            installable: true,
+            installable: id == "winget",
             install_hint: if id == "choco" {
-                "Runs the official Chocolatey installer with administrator approval.".into()
+                "Install manually from the official Chocolatey instructions after review.".into()
+            } else if id == "scoop" {
+                "Install manually from the official Scoop instructions after review.".into()
             } else {
                 "Installs into your user profile; no administrator approval is needed.".into()
             },
@@ -344,19 +345,46 @@ fn linux_distro_id() -> String {
 
 #[cfg(target_os = "linux")]
 fn linux_package_manager() -> Option<(&'static str, Vec<&'static str>)> {
-    if command_exists("apt-get") {
-        Some(("apt-get", vec!["install", "-y"]))
-    } else if command_exists("dnf") {
-        Some(("dnf", vec!["install", "-y"]))
-    } else if command_exists("pacman") {
-        Some(("pacman", vec!["-S", "--needed", "--noconfirm"]))
-    } else if command_exists("zypper") {
-        Some(("zypper", vec!["--non-interactive", "install"]))
-    } else if command_exists("apk") {
-        Some(("apk", vec!["add"]))
+    let contents = std::fs::read_to_string("/etc/os-release").ok()?;
+    let id = linux_distro_id();
+    let like = contents
+        .lines()
+        .find_map(|line| line.strip_prefix("ID_LIKE="))
+        .unwrap_or_default()
+        .trim_matches('"')
+        .to_ascii_lowercase();
+    let matches_family = |ids: &[&str], related: &[&str]| {
+        ids.contains(&id.as_str())
+            || like
+                .split_whitespace()
+                .any(|candidate| related.contains(&candidate))
+    };
+    let candidate = if matches_family(&["arch", "manjaro", "endeavouros", "blackarch"], &["arch"]) {
+        ("pacman", vec!["-S", "--needed", "--noconfirm"])
+    } else if matches_family(
+        &["debian", "ubuntu", "linuxmint", "pop", "kali", "parrot"],
+        &["debian", "ubuntu"],
+    ) {
+        ("apt-get", vec!["install", "-y"])
+    } else if matches_family(
+        &["fedora", "rhel", "rocky", "almalinux", "centos"],
+        &["fedora", "rhel", "centos"],
+    ) {
+        ("dnf", vec!["install", "-y"])
+    } else if id.starts_with("opensuse")
+        || like.split_whitespace().any(|candidate| candidate == "suse")
+    {
+        ("zypper", vec!["--non-interactive", "install"])
+    } else if id == "alpine" {
+        ("apk", vec!["add"])
+    } else if id == "void" && command_exists("xbps-install") {
+        ("xbps-install", vec!["-S", "-y"])
+    } else if id == "gentoo" && command_exists("emerge") {
+        ("emerge", vec!["--ask=n", "--noreplace"])
     } else {
-        None
-    }
+        return None;
+    };
+    command_exists(candidate.0).then_some(candidate)
 }
 
 #[cfg(target_os = "linux")]
@@ -410,10 +438,21 @@ async fn linux_requirements() -> Vec<RequirementInfo> {
         ("apk", "apk"),
         ("xbps-install", "XBPS"),
         ("emerge", "Portage"),
+        ("nix", "Nix user profiles"),
+        ("installpkg", "Slackware pkgtools"),
     ];
+    let native = linux_package_manager().map(|(name, _)| name).or_else(|| {
+        match linux_distro_id().as_str() {
+            "void" => Some("xbps-install"),
+            "gentoo" => Some("emerge"),
+            "nixos" => Some("nix"),
+            "slackware" => Some("installpkg"),
+            _ => None,
+        }
+    });
     let core = core_managers
         .iter()
-        .find(|(executable, _)| command_exists(executable));
+        .find(|(executable, _)| native == Some(*executable) && command_exists(executable));
 
     if let Some((executable, name)) = core {
         let version = probe_version(executable, &["--version"]).await;
@@ -424,7 +463,12 @@ async fn linux_requirements() -> Vec<RequirementInfo> {
             required: true,
             installed: true,
             version: version.unwrap_or_default(),
-            detail: "Used to scan installed packages and install selected packages.".into(),
+            detail: if *executable == "installpkg" {
+                "Used for installed-package inventory; restore requires a matching local archive."
+                    .into()
+            } else {
+                "Used to scan installed packages and install selected packages.".into()
+            },
             installable: false,
             install_hint: String::new(),
             auto_install: false,
@@ -493,8 +537,9 @@ async fn macos_requirements() -> Vec<RequirementInfo> {
         installed: brew.is_some(),
         version: brew.unwrap_or_default(),
         detail: "Optional package manager for macOS.".into(),
-        installable: true,
-        install_hint: "Runs the official Homebrew install script.".into(),
+        installable: false,
+        install_hint: "Install manually from the official Homebrew instructions after review."
+            .into(),
         auto_install: false,
     }]
 }
@@ -516,8 +561,9 @@ pub async fn check_requirements() -> Vec<RequirementInfo> {
 
 #[cfg(windows)]
 async fn install_webview2() -> Result<RequirementInstallResult, String> {
-    let script = "$ErrorActionPreference='Stop'; $path=Join-Path $env:TEMP 'MicrosoftEdgeWebview2Setup.exe'; Invoke-WebRequest -UseBasicParsing 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $path; $process=Start-Process -FilePath $path -ArgumentList '/silent','/install' -Wait -PassThru; exit $process.ExitCode";
-    let (success, output) = run_command("powershell", &ps_args(script), 600).await?;
+    let script = "$ErrorActionPreference='Stop'; $path=Join-Path $env:TEMP 'MicrosoftEdgeWebview2Setup.exe'; Invoke-WebRequest -UseBasicParsing 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $path; $signature=Get-AuthenticodeSignature -FilePath $path; if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') { throw 'WebView2 installer signature is not valid for Microsoft Corporation' }; $process=Start-Process -FilePath $path -ArgumentList '/silent','/install' -Wait -PassThru; exit $process.ExitCode";
+    let (command_success, output) = run_command("powershell", &ps_args(script), 600).await?;
+    let success = command_success && webview2_version().await.is_some();
     Ok(result(
         "webview2",
         success,
@@ -537,8 +583,17 @@ async fn install_webview2() -> Result<RequirementInstallResult, String> {
 
 #[cfg(windows)]
 async fn install_winget() -> Result<RequirementInstallResult, String> {
-    let script = "$ErrorActionPreference='Stop'; $path=Join-Path $env:TEMP 'winget.msixbundle'; Invoke-WebRequest -UseBasicParsing 'https://aka.ms/getwinget' -OutFile $path; Add-AppxPackage -Path $path; exit 0";
-    let (success, output) = run_command("powershell", &ps_args(script), 600).await?;
+    let script = "$ErrorActionPreference='Stop'; $path=Join-Path $env:TEMP 'winget.msixbundle'; Invoke-WebRequest -UseBasicParsing 'https://aka.ms/getwinget' -OutFile $path; $signature=Get-AuthenticodeSignature -FilePath $path; if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') { throw 'WinGet installer signature is not valid for Microsoft Corporation' }; Add-AppxPackage -Path $path; exit 0";
+    let (command_success, output) = run_command("powershell", &ps_args(script), 600).await?;
+    let success = if command_success {
+        if let Some(path) = windows_program("winget") {
+            probe_version_path(&path, &["--version"]).await.is_some()
+        } else {
+            false
+        }
+    } else {
+        false
+    };
     Ok(result(
         "winget",
         success,
@@ -558,17 +613,11 @@ async fn install_winget() -> Result<RequirementInstallResult, String> {
 
 #[cfg(windows)]
 async fn install_scoop() -> Result<RequirementInstallResult, String> {
-    let script = "$ErrorActionPreference='Stop'; Invoke-Expression (New-Object System.Net.WebClient).DownloadString('https://get.scoop.sh')";
-    let (success, output) = run_command("powershell", &ps_args(script), 600).await?;
     Ok(result(
         "scoop",
-        success,
-        if success {
-            "Scoop installed. Restart DistroMigrator if it is not detected immediately."
-        } else {
-            "Scoop could not be installed."
-        },
-        output,
+        false,
+        "Scoop setup requires a manually reviewed installer. Automatic download-and-execute is disabled.",
+        "",
     ))
 }
 
@@ -579,32 +628,11 @@ async fn install_scoop() -> Result<RequirementInstallResult, String> {
 
 #[cfg(windows)]
 async fn install_choco() -> Result<RequirementInstallResult, String> {
-    const SCRIPT: &str = r#"$ErrorActionPreference='Stop'
-Set-ExecutionPolicy Bypass -Scope Process -Force
-[System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072
-Invoke-Expression ((New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
-"#;
-
-    let path = env::temp_dir().join("distromigrator-install-choco.ps1");
-    std::fs::write(&path, SCRIPT)
-        .map_err(|error| format!("Could not write the Chocolatey installer script: {error}"))?;
-    let escaped = path.to_string_lossy().replace('\'', "''");
-    let command = format!(
-        "$ErrorActionPreference='Stop'; $process=Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File','{escaped}'; exit $process.ExitCode"
-    );
-    let outcome = run_command("powershell", &ps_args(&command), 900).await;
-    let _ = std::fs::remove_file(&path);
-    let (success, output) = outcome?;
-
     Ok(result(
         "choco",
-        success,
-        if success {
-            "Chocolatey installed."
-        } else {
-            "Chocolatey could not be installed. Administrator approval may have been declined."
-        },
-        output,
+        false,
+        "Chocolatey setup requires a manually reviewed administrator installation. Automatic download-and-execute is disabled.",
+        "",
     ))
 }
 
@@ -676,7 +704,7 @@ async fn install_flatpak() -> Result<RequirementInstallResult, String> {
 
     Ok(result(
         "flatpak",
-        true,
+        remote_ok,
         message,
         format!("{output}\n{remote_output}"),
     ))
@@ -749,11 +777,11 @@ async fn install_snap() -> Result<RequirementInstallResult, String> {
 
     Ok(result(
         "snap",
-        true,
+        enabled,
         if enabled {
             "Snap installed and snapd.socket enabled."
         } else {
-            "Snap installed. Enable the service with: sudo systemctl enable --now snapd.socket"
+            "snapd was installed, but snapd.socket could not be enabled. Review the output and enable the service manually."
         },
         format!("{output}\n{enable_output}"),
     ))
@@ -766,17 +794,11 @@ async fn install_snap() -> Result<RequirementInstallResult, String> {
 
 #[cfg(target_os = "macos")]
 async fn install_brew() -> Result<RequirementInstallResult, String> {
-    let script = "/bin/bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\"";
-    let (success, output) = run_command("/bin/bash", &["-c".into(), script.into()], 1200).await?;
     Ok(result(
         "brew",
-        success,
-        if success {
-            "Homebrew installed."
-        } else {
-            "Homebrew could not be installed."
-        },
-        output,
+        false,
+        "Homebrew setup requires a manually reviewed installer. Automatic download-and-execute is disabled.",
+        "",
     ))
 }
 

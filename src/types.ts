@@ -52,6 +52,22 @@ export type SystemInfo = {
   detectedAt: string;
 };
 
+export type BackupHistoryEntry = {
+  id: string;
+  path: string;
+  savedAt: string;
+  packageCount: number;
+  configurationCount: number;
+};
+
+export type BackupVerification = {
+  verified: boolean;
+  schemaVersion: number;
+  packageCount: number;
+  configurationCount: number;
+  message: string;
+};
+
 export type PackageRecord = {
   name: string;
   version: string;
@@ -141,5 +157,7 @@ export type InstallSummary = {
   succeeded: boolean;
   exitCode: number | null;
   message: string;
+  verifiedPackages: string[];
+  status: "succeeded" | "failed" | "partial" | "cancelled";
 };
 

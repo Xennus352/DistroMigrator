@@ -22,14 +22,16 @@ fn preferred_system_manager(system: &SystemInfo) -> Option<String> {
         .map(|distro| distro.family.as_str())
         .unwrap_or("linux");
     let candidates: &[&str] = match family {
-        "arch" => &["pacman", "yay", "paru"],
+        "arch" => &["pacman"],
         "debian" => &["apt"],
         "fedora" => &["dnf"],
         "suse" => &["zypper"],
         "alpine" => &["apk"],
         "void" => &["xbps"],
         "gentoo" => &["emerge"],
-        _ => &["apt", "dnf", "pacman", "zypper", "apk"],
+        "nixos" => &["nix"],
+        "slackware" => &[],
+        _ => &[],
     };
 
     candidates
@@ -52,10 +54,19 @@ fn source_is_system_manager(manager: &str) -> bool {
             | "winget"
             | "scoop"
             | "choco"
+            | "nix"
     )
 }
 
 fn target_manager_for(source: &str, system: &SystemInfo) -> Option<String> {
+    if source == "pkgtools-inventory" {
+        return (system
+            .distro
+            .as_ref()
+            .is_some_and(|distro| distro.family == "slackware")
+            && available(system, "slackware-local"))
+        .then(|| "slackware-local".to_string());
+    }
     if matches!(
         source,
         "flatpak" | "snap" | "brew" | "pipx" | "cargo" | "uv" | "npm" | "pnpm"
@@ -67,6 +78,12 @@ fn target_manager_for(source: &str, system: &SystemInfo) -> Option<String> {
         };
     }
     let family = system.distro.as_ref().map(|distro| distro.family.as_str());
+    if source == "nix" {
+        return (family == Some("nixos") && available(system, "nix")).then(|| "nix".to_string());
+    }
+    if family == Some("nixos") || family == Some("slackware") {
+        return None;
+    }
     if (source == "emerge" && family != Some("gentoo"))
         || (family == Some("gentoo") && source != "emerge")
     {
@@ -74,8 +91,11 @@ fn target_manager_for(source: &str, system: &SystemInfo) -> Option<String> {
     }
 
     if source_is_system_manager(source) {
-        if system.os == "Windows" && matches!(source, "winget" | "scoop" | "choco") {
+        if system.os == "Windows" && matches!(source, "winget" | "choco") {
             return available(system, source).then(|| source.to_string());
+        }
+        if source == "scoop" {
+            return None;
         }
         preferred_system_manager(system)
     } else {
@@ -88,7 +108,6 @@ fn windows_to_linux_alias(name: &str) -> Option<&'static str> {
         "git.git" => Some("git"),
         "github.desktop" => Some("github-desktop"),
         "microsoft.visualstudiocode" => Some("code"),
-        "microsoft.windowsterminal" => Some("gnome-terminal"),
         "vlc.vlc" => Some("vlc"),
         "obsidian.obsidian" => Some("obsidian"),
         "discord.discord" => Some("discord"),
@@ -234,6 +253,9 @@ pub fn prepare_restore(document: &BackupDocument, target: &SystemInfo) -> Restor
                     warning: Some(if group.manager == "windows-inventory" {
                         "Inventory display name only; no installable package ID is available."
                             .into()
+                    } else if group.manager == "pkgtools-inventory" {
+                        "No unique matching local Slackware archive was found for this package."
+                            .into()
                     } else {
                         "Install this manager on the target system first.".into()
                     }),
@@ -243,6 +265,26 @@ pub fn prepare_restore(document: &BackupDocument, target: &SystemInfo) -> Restor
         };
 
         for package in &group.packages {
+            if group.manager == "pkgtools-inventory" {
+                let archive_exists =
+                    crate::packages::slackware_archive_for(&package.name).is_some();
+                let target_manager = if archive_exists {
+                    "slackware-local".to_string()
+                } else {
+                    String::new()
+                };
+                items.push(RestoreItem {
+                    original_name: package.name.clone(), target_name: package.name.clone(),
+                    source_manager: group.manager.clone(), target_manager,
+                    supported: archive_exists, selected: false,
+                    warning: Some(if archive_exists {
+                        "A matching local archive was found. Review its source and integrity before installing; DistroMigrator does not verify Slackware archive signatures.".into()
+                    } else {
+                        "No unique matching local Slackware package archive was found; installation is unavailable for this item.".into()
+                    }),
+                });
+                continue;
+            }
             let (target_name, mapping_warning) =
                 map_package_name(&package.name, &group.manager, target);
             let unknown_linux_id = target.os == "Windows"
@@ -269,7 +311,8 @@ pub fn prepare_restore(document: &BackupDocument, target: &SystemInfo) -> Restor
                 source_manager: group.manager.clone(),
                 target_manager: target_manager.clone(),
                 supported: !unknown_windows_id && !unknown_linux_id,
-                selected: !unknown_windows_id && !unknown_linux_id,
+                // A backup is input data, not approval to install. Users select each item.
+                selected: false,
                 warning,
             });
         }
@@ -306,11 +349,19 @@ mod tests {
             tools: vec![],
             detected_at: String::new(),
         };
-        assert_eq!(
-            target_manager_for("scoop", &target).as_deref(),
-            Some("scoop")
-        );
+        assert_eq!(target_manager_for("scoop", &target), None);
         assert_eq!(target_manager_for("choco", &target), None);
+    }
+
+    #[test]
+    fn slackware_inventory_requires_a_local_archive_manager() {
+        let with_archives = target("Linux", "slackware", &["installpkg", "slackware-local"]);
+        assert_eq!(
+            target_manager_for("pkgtools-inventory", &with_archives).as_deref(),
+            Some("slackware-local")
+        );
+        let no_archives = target("Linux", "slackware", &["installpkg"]);
+        assert_eq!(target_manager_for("pkgtools-inventory", &no_archives), None);
     }
     fn target(os: &str, family: &str, managers: &[&str]) -> SystemInfo {
         SystemInfo {
@@ -375,7 +426,7 @@ mod tests {
         );
         assert_eq!(result.items[0].target_name, "Git.Git");
         assert_eq!(result.items[1].target_name, "Python.Python.3.13");
-        assert!(result.items[0].selected);
+        assert!(!result.items[0].selected);
         assert!(!result.items[2].selected);
         // WinGet IDs must never be passed to Scoop.
         assert!(!preview("apt", &["git"], &target("Windows", "", &["scoop"])).items[0].supported);
@@ -390,7 +441,7 @@ mod tests {
         );
         assert_eq!(result.items[0].target_name, "git");
         assert_eq!(result.items[1].target_name, "python");
-        assert!(result.items[0].selected);
+        assert!(!result.items[0].selected);
         assert!(!result.items[2].selected);
     }
 
@@ -438,10 +489,10 @@ mod tests {
     }
 
     #[test]
-    fn unknown_linux_family_uses_an_available_system_manager() {
+    fn unknown_linux_family_does_not_guess_a_system_manager() {
         let result = preview("winget", &["Git.Git"], &target("Linux", "other", &["apk"]));
-        assert_eq!(result.items[0].target_manager, "apk");
-        assert!(result.items[0].supported);
+        assert!(result.items[0].target_manager.is_empty());
+        assert!(!result.items[0].supported);
     }
 
     #[test]
@@ -464,11 +515,27 @@ mod tests {
     }
 
     #[test]
+    fn safe_items_are_never_preselected_from_backup_data() {
+        let result = preview(
+            "apt",
+            &["git", "curl"],
+            &target("Linux", "debian", &["apt"]),
+        );
+        assert!(
+            result
+                .items
+                .iter()
+                .all(|item| item.supported && !item.selected)
+        );
+    }
+
+    #[test]
     fn gentoo_atoms_stay_on_portage_while_portable_packages_can_follow() {
         let gentoo = target("Linux", "gentoo", &["emerge", "flatpak"]);
         let native = preview("emerge", &["app-vcs/git"], &gentoo);
         assert_eq!(native.items[0].target_manager, "emerge");
-        assert!(native.items[0].selected);
+        assert!(!native.items[0].selected);
+        assert!(native.items[0].supported);
         assert!(!preview("apt", &["git"], &gentoo).items[0].supported);
         assert!(preview("flatpak", &["org.mozilla.firefox"], &gentoo).items[0].supported);
     }

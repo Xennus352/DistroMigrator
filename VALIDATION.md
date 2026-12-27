@@ -1,6 +1,16 @@
 # DistroMigrator validation
 
-## Current workspace check — 2026-12-27
+## Current source and product check — 2026-12-27
+
+The current source includes backup schema 2 integrity validation, safer restore/config extraction, Nix profile and Slackware inventory handling, checked package execution, first-run onboarding, persistent backup metadata/verification, activity-log export, and a configured Linux/Windows release workflow. The Sculta emblem remains in place. The release workflow and updater manifest are configured but have not run against real release assets.
+
+Actual results and limits are in [the autonomous testing report](docs/testing/AUTONOMOUS_TEST_REPORT.md). In summary, TypeScript, the frontend production build, Rust formatting, and an isolated updater-manifest fixture passed. Cargo tests and Clippy are blocked by uncached `cookie` and crates.io DNS failure. The Docker client exists, but the Desktop socket is missing and `/var/run/docker.sock` denies access; no container images were used or distro tests run. `pnpm audit` is blocked by npm registry DNS. CI has not run.
+
+Follow-up validation also ran `docker version`, `docker info`, `docker context ls`, `docker ps`, and `docker run --rm hello-world`. Docker Desktop's user-owned socket is now present, but the restricted command environment still gets permission denied; the default socket is denied too. No image or container ran. Frozen pnpm install and Cargo fetch were retried, but npm and crates.io DNS remain unavailable. `node_modules/.bin` is absent after pnpm's retry and could not be recreated offline. The current Rust suite has 43 test functions and remains blocked before compilation. See [the Docker report](docs/testing/DOCKER_TEST_REPORT.md) and [the autonomous report](docs/testing/AUTONOMOUS_TEST_REPORT.md). Compatibility claims remain at the statuses in [README.md](README.md#compatibility-status); this project is not production-ready yet.
+
+## Earlier workspace check — 2026-12-27
+
+This section records an earlier revision and does not describe the current source status above.
 
 - Added native package detection, scan parsing, install plans, and restore coverage for Void/XBPS and Gentoo/Portage. These paths have parser and plan tests, but no Void or Gentoo runtime test has been run on this host.
 - Added manager-specific install argument validation so Portage set names cannot be supplied as package atoms. The Linux install plan now allows longer builds for Portage.
@@ -13,6 +23,8 @@
 - The overview emblem was generated from `public/brand/migration-mark.sculta` with Sculta strict mode. All three parts reported `WT=ok` and `NM=0`; the scene was exported as GLB and an ISO PNG preview.
 
 ## Earlier check — 2026-12-02
+
+This section is historical. Its installed-package and distribution claims were superseded by the current compatibility matrix.
 
 ## Implemented
 

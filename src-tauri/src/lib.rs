@@ -1,4 +1,7 @@
+mod config_restore;
+mod history;
 mod installer;
+mod integrity;
 mod markdown;
 mod models;
 mod packages;
@@ -9,7 +12,7 @@ mod system;
 mod uninstall;
 mod updates;
 
-use installer::{install_packages, preview_package_install};
+use installer::{InstallCoordinator, install_packages, preview_package_install};
 use markdown::{build_backup_markdown, parse_backup_markdown, read_backup_file, write_backup_file};
 use models::{
     BackupDocument, CommandPreview, InstallRequest, InstallSummary, RestorePreview, ScanResult,
@@ -107,8 +110,41 @@ fn read_backup_file_command(path: String) -> Result<String, String> {
 }
 
 #[tauri::command]
+fn list_backup_history(app: tauri::AppHandle) -> Result<Vec<history::BackupHistoryEntry>, String> {
+    history::list(&app)
+}
+
+#[tauri::command]
+fn record_backup_history(
+    app: tauri::AppHandle,
+    entry: history::BackupHistoryEntry,
+) -> Result<Vec<history::BackupHistoryEntry>, String> {
+    history::record(&app, entry)
+}
+
+#[tauri::command]
+fn verify_backup_history(path: String) -> Result<history::BackupVerification, String> {
+    history::verify(&path)
+}
+
+#[tauri::command]
+fn save_activity_log(path: String, content: String) -> Result<String, String> {
+    history::write_activity_log(&path, &content)
+}
+
+#[tauri::command]
 fn parse_backup_document(content: String) -> Result<BackupDocument, String> {
     parse_backup_markdown(&content)
+}
+
+#[tauri::command]
+async fn extract_configuration(
+    document: BackupDocument,
+    destination: String,
+) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || config_restore::extract_to_staging(&document, &destination))
+        .await
+        .map_err(|error| format!("Extraction stopped: {error}"))?
 }
 
 #[tauri::command]
@@ -130,9 +166,21 @@ fn preview_package_command(
 #[tauri::command]
 async fn install_package_batch(
     app: tauri::AppHandle,
+    coordinator: tauri::State<'_, InstallCoordinator>,
     request: InstallRequest,
 ) -> Result<InstallSummary, String> {
-    install_packages(app, request).await
+    let cancel = coordinator.begin(&request.job_id).await?;
+    let result = install_packages(app, request.clone(), cancel).await;
+    coordinator.finish(&request.job_id).await;
+    result
+}
+
+#[tauri::command]
+async fn cancel_installation(
+    coordinator: tauri::State<'_, InstallCoordinator>,
+    job_id: String,
+) -> Result<(), String> {
+    coordinator.cancel(&job_id).await
 }
 
 #[tauri::command]
@@ -146,8 +194,15 @@ async fn check_requirements_command() -> Result<Vec<RequirementInfo>, String> {
 }
 
 #[tauri::command]
-async fn install_requirement_command(id: String) -> Result<RequirementInstallResult, String> {
-    install_requirement(&id).await
+async fn install_requirement_command(
+    coordinator: tauri::State<'_, InstallCoordinator>,
+    id: String,
+) -> Result<RequirementInstallResult, String> {
+    let job_id = format!("requirement:{id}");
+    coordinator.begin(&job_id).await?;
+    let result = install_requirement(&id).await;
+    coordinator.finish(&job_id).await;
+    result
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -160,16 +215,23 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(UpdateSession::default())
+        .manage(InstallCoordinator::default())
         .invoke_handler(tauri::generate_handler![
             detect_system_command,
             scan_system,
             create_backup_markdown,
             save_backup_file,
             read_backup_file_command,
+            list_backup_history,
+            record_backup_history,
+            verify_backup_history,
+            save_activity_log,
             parse_backup_document,
+            extract_configuration,
             prepare_restore_preview,
             preview_package_command,
             install_package_batch,
+            cancel_installation,
             get_system_details_command,
             check_requirements_command,
             install_requirement_command,

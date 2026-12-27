@@ -19,6 +19,8 @@ const MANAGER_CANDIDATES: &[(&str, &str, &str)] = &[
     ("apk", "apk", "system"),
     ("xbps", "XBPS", "system"),
     ("emerge", "Portage", "system"),
+    ("nix", "Nix profiles", "user"),
+    ("installpkg", "Slackware pkgtools", "system"),
     ("pacman", "Pacman", "system"),
     ("yay", "yay", "aur"),
     ("paru", "paru", "aur"),
@@ -26,7 +28,6 @@ const MANAGER_CANDIDATES: &[(&str, &str, &str)] = &[
     ("snap", "Snap", "cross-distro"),
     ("brew", "Homebrew", "cross-distro"),
     ("winget", "WinGet", "system"),
-    ("scoop", "Scoop", "system"),
     ("choco", "Chocolatey", "system"),
 ];
 
@@ -64,8 +65,6 @@ fn executable_path(name: &str) -> Option<PathBuf> {
         candidates.push(directory.join(executable));
         if cfg!(windows) {
             candidates.push(directory.join(format!("{executable}.exe")));
-            candidates.push(directory.join(format!("{executable}.cmd")));
-            candidates.push(directory.join(format!("{executable}.bat")));
         }
     }
 
@@ -76,13 +75,6 @@ fn executable_path(name: &str) -> Option<PathBuf> {
                 PathBuf::from(root)
                     .join("Microsoft/WindowsApps")
                     .join(format!("{name}.exe")),
-            );
-        }
-        if let Some(root) = env::var_os("USERPROFILE") {
-            candidates.push(
-                PathBuf::from(root)
-                    .join("scoop/shims")
-                    .join(format!("{name}.cmd")),
             );
         }
         if name == "powershell" {
@@ -135,6 +127,12 @@ fn classify_distro(id: &str, name: &str, id_like: &[String]) -> (String, String)
     if id == "ubuntu" {
         return ("debian".into(), "Ubuntu".into());
     }
+    if id == "linuxmint" {
+        return ("debian".into(), "Linux Mint".into());
+    }
+    if id == "pop" {
+        return ("debian".into(), "Pop!_OS".into());
+    }
     if id == "kali" {
         return ("debian".into(), "Kali Linux".into());
     }
@@ -157,6 +155,12 @@ fn classify_distro(id: &str, name: &str, id_like: &[String]) -> (String, String)
     if id == "gentoo" {
         return ("gentoo".into(), "Gentoo".into());
     }
+    if id == "nixos" {
+        return ("nixos".into(), "NixOS".into());
+    }
+    if id == "slackware" || likes.contains("slackware") {
+        return ("slackware".into(), "Slackware".into());
+    }
     if id == "void" || likes.contains("void") {
         return ("void".into(), "Void Linux".into());
     }
@@ -177,7 +181,9 @@ fn classify_distro(id: &str, name: &str, id_like: &[String]) -> (String, String)
 }
 
 fn parse_os_release() -> Option<DistroInfo> {
-    let contents = std::fs::read_to_string("/etc/os-release").ok()?;
+    let contents = std::fs::read_to_string("/etc/os-release")
+        .or_else(|_| std::fs::read_to_string("/usr/lib/os-release"))
+        .ok()?;
     let id = os_release_value(&contents, "ID");
     let name = os_release_value(&contents, "NAME");
     let version = os_release_value(&contents, "VERSION_ID");
@@ -211,6 +217,41 @@ fn parse_os_release() -> Option<DistroInfo> {
         family,
         variant,
     })
+}
+
+#[cfg(any(windows, test))]
+fn parse_windows_build(output: &str) -> Option<u32> {
+    output
+        .lines()
+        .find(|line| line.contains("CurrentBuildNumber"))?
+        .split_whitespace()
+        .last()?
+        .parse()
+        .ok()
+}
+
+#[cfg(windows)]
+async fn windows_build_number() -> Option<u32> {
+    let mut command = crate::process::command("reg.exe");
+    let output = tokio::time::timeout(
+        Duration::from_secs(4),
+        command
+            .args([
+                "query",
+                r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+                "/v",
+                "CurrentBuildNumber",
+            ])
+            .output(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    output
+        .status
+        .success()
+        .then(|| parse_windows_build(&String::from_utf8_lossy(&output.stdout)))
+        .flatten()
 }
 
 async fn command_version(executable: &str, args: &[&str]) -> (String, String) {
@@ -263,7 +304,19 @@ async fn detect_package_managers() -> Vec<PackageManagerInfo> {
             }
         });
 
-    join_all(futures).await
+    let mut detected = join_all(futures).await;
+    if cfg!(target_os = "linux")
+        && parse_os_release().is_some_and(|distro| distro.family == "slackware")
+    {
+        detected.push(PackageManagerInfo {
+            id: "slackware-local".into(),
+            name: "Slackware local archives".into(),
+            available: executable_exists("installpkg") && crate::packages::has_slackware_archives(),
+            version: String::new(),
+            scope: "system".into(),
+        });
+    }
+    detected
 }
 
 async fn detect_tools() -> Vec<ToolInfo> {
@@ -298,6 +351,8 @@ pub async fn detect_system() -> SystemInfo {
         .filter(|tool| seen.insert(tool.id.clone()))
         .collect();
 
+    #[cfg(windows)]
+    let windows_build = windows_build_number().await;
     SystemInfo {
         os: if cfg!(target_os = "windows") {
             "Windows".into()
@@ -306,7 +361,22 @@ pub async fn detect_system() -> SystemInfo {
         } else {
             "Linux".into()
         },
-        os_name: env::consts::OS.into(),
+        os_name: if cfg!(windows) {
+            #[cfg(windows)]
+            {
+                match windows_build {
+                    Some(build) if build >= 22000 => "Windows 11".into(),
+                    Some(build) if build >= 10240 => "Windows 10".into(),
+                    _ => "Windows (unsupported or undetermined)".into(),
+                }
+            }
+            #[cfg(not(windows))]
+            {
+                String::new()
+            }
+        } else {
+            env::consts::OS.into()
+        },
         architecture: env::consts::ARCH.into(),
         distro,
         package_managers,
@@ -356,6 +426,18 @@ pub async fn get_system_details() -> SystemDetails {
                     })
             })
             .unwrap_or_default()
+    } else if cfg!(target_os = "windows") {
+        #[cfg(windows)]
+        {
+            windows_build_number()
+                .await
+                .map(|build| format!("build {build}"))
+                .unwrap_or_default()
+        }
+        #[cfg(not(windows))]
+        {
+            String::new()
+        }
     } else {
         std::env::consts::OS.to_string()
     };
@@ -523,5 +605,55 @@ mod tests {
             super::classify_distro("gentoo", "Gentoo Linux", &[]).0,
             "gentoo"
         );
+    }
+
+    #[test]
+    fn requested_distributions_classify_to_native_families() {
+        for (id, likes, family) in [
+            ("ubuntu", "debian", "debian"),
+            ("debian", "", "debian"),
+            ("linuxmint", "ubuntu debian", "debian"),
+            ("pop", "ubuntu debian", "debian"),
+            ("arch", "", "arch"),
+            ("manjaro", "arch", "arch"),
+            ("endeavouros", "arch", "arch"),
+            ("fedora", "", "fedora"),
+            ("rhel", "fedora", "fedora"),
+            ("rocky", "rhel fedora", "fedora"),
+            ("almalinux", "rhel fedora", "fedora"),
+            ("opensuse-tumbleweed", "suse", "suse"),
+            ("alpine", "", "alpine"),
+            ("void", "", "void"),
+            ("gentoo", "", "gentoo"),
+            ("nixos", "", "nixos"),
+            ("slackware", "", "slackware"),
+        ] {
+            assert_eq!(
+                super::classify_distro(
+                    id,
+                    id,
+                    &likes
+                        .split_whitespace()
+                        .map(str::to_string)
+                        .collect::<Vec<_>>()
+                )
+                .0,
+                family,
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
+    fn windows_build_parser_distinguishes_version_thresholds() {
+        assert_eq!(
+            super::parse_windows_build("CurrentBuildNumber    REG_SZ    22631\n"),
+            Some(22631)
+        );
+        assert_eq!(
+            super::parse_windows_build("CurrentBuildNumber    REG_SZ    19045\n"),
+            Some(19045)
+        );
+        assert_eq!(super::parse_windows_build("missing"), None);
     }
 }

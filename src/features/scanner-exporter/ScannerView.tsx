@@ -8,7 +8,8 @@ import {
   TrashIcon,
 } from "@phosphor-icons/react";
 import type { ScanResult } from "../../types";
-import { chooseFiles, chooseFolder, createBackupMarkdown, saveBackup } from "../../lib/tauri";
+import { chooseFiles, chooseFolder, createBackupMarkdown, isNative, recordBackupHistory, saveBackup } from "../../lib/tauri";
+import type { BackupHistoryEntry } from "../../types";
 import { useDynamicIsland } from "../dynamic-island/DynamicIslandContext";
 import { LiquidCard, LiquidPanel } from "../liquid-edges/LiquidPanel";
 import { ScanRadarFigure } from "../motion/ScanRadarFigure";
@@ -26,10 +27,12 @@ export function ScannerView({
   scan,
   scanning,
   onScan,
+  onHistoryUpdate,
 }: {
   scan: ScanResult | null;
   scanning: boolean;
   onScan: (paths: string[]) => Promise<ScanResult>;
+  onHistoryUpdate: (entries: BackupHistoryEntry[]) => void;
 }) {
   const island = useDynamicIsland();
   const [paths, setPaths] = useState<string[]>([]);
@@ -135,6 +138,22 @@ export function ScannerView({
       const markdown = await createBackupMarkdown(scan);
       const path = await saveBackup(markdown);
       if (path) {
+        if (isNative) {
+          try {
+            const savedAt = new Date().toISOString();
+            const configurationCount = scan.dotfiles.reduce((count, backup) => count + backup.entries.length, 0);
+            const entries = await recordBackupHistory({
+              id: `${Date.now()}-${path}`,
+              path,
+              savedAt,
+              packageCount: scan.packages.length,
+              configurationCount,
+            });
+            onHistoryUpdate(entries);
+          } catch (historyError) {
+            island.push({ kind: "error", title: "Backup saved; history could not update", message: historyError instanceof Error ? historyError.message : String(historyError) });
+          }
+        }
         setExportedAt(Date.now());
         const rect = exportButtonRef.current?.getBoundingClientRect();
         if (rect) {

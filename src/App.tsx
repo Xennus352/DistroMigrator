@@ -11,9 +11,9 @@ import "./styles/minimal.css";
 import "./styles/transition.css";
 import "./styles/mascots.css";
 import "./styles/studio.css";
-import { detectSystem, isNative, scanSystem } from "./lib/tauri";
+import { detectSystem, isNative, listBackupHistory, scanSystem } from "./lib/tauri";
 import { invoke } from "@tauri-apps/api/core";
-import type { ScanResult, SystemInfo } from "./types";
+import type { BackupHistoryEntry, ScanResult, SystemInfo } from "./types";
 import { DynamicIsland } from "./components/DynamicIsland";
 import { useDynamicIsland } from "./features/dynamic-island/DynamicIslandContext";
 import { useMotion } from "./motion/MotionProvider";
@@ -26,6 +26,8 @@ import { RestoreView } from "./features/markdown-importer/RestoreView";
 import { SettingsView } from "./features/settings/SettingsView";
 import { LiquidPanel } from "./features/liquid-edges/LiquidPanel";
 import { useUpdater } from "./hooks/useUpdater";
+import { needsOnboarding, Onboarding } from "./features/onboarding/Onboarding";
+import "./features/onboarding/onboarding.css";
 
 const navigation = [
   { id: "overview" as const, label: "Overview", icon: HouseIcon },
@@ -44,8 +46,10 @@ function App() {
   });
   const island = useDynamicIsland();
   const [view, setView] = useState<AppView>("overview");
+  const [showOnboarding, setShowOnboarding] = useState(needsOnboarding);
   const [system, setSystem] = useState<SystemInfo | null>(null);
   const [scan, setScan] = useState<ScanResult | null>(null);
+  const [backupHistory, setBackupHistory] = useState<BackupHistoryEntry[]>([]);
   const [detecting, setDetecting] = useState(true);
   const [scanning, setScanning] = useState(false);
   const [veil, setVeil] = useState<Veil | null>(null);
@@ -134,7 +138,10 @@ function App() {
     if (initialDetection.current) return;
     initialDetection.current = true;
     runDetection();
-  }, [runDetection]);
+    void listBackupHistory().then(setBackupHistory).catch((error) => {
+      island.push({ kind: "error", title: "Backup history unavailable", message: error instanceof Error ? error.message : String(error) });
+    });
+  }, [runDetection, island]);
 
   const handleScan = useCallback(async (paths: string[]) => {
     setScanning(true);
@@ -165,6 +172,7 @@ function App() {
     <div className="app-root" data-phase={detecting ? "busy" : system ? "done" : "idle"}>
       {veil && <div key={veil.key} className="theme-veil" aria-hidden="true" style={veilStyle} />}
       <DynamicIsland />
+      {showOnboarding && <Onboarding system={system} onComplete={() => setShowOnboarding(false)} />}
 
       <div className="app-layout">
         <aside className="app-sidebar-wrap">
@@ -242,15 +250,15 @@ function App() {
               <div className="view-frame" key={view} ref={frameRef}>
                 {view === "overview" && (
                   <>
-                    <Overview system={system} scan={scan} onNavigate={goTo} />
+                    <Overview system={system} scan={scan} history={backupHistory} onNavigate={goTo} />
                   </>
                 )}
                 {view === "scan" && (
-                  <ScannerView scan={scan} scanning={scanning} onScan={handleScan} />
+                  <ScannerView scan={scan} scanning={scanning} onScan={handleScan} onHistoryUpdate={setBackupHistory} />
                 )}
                 {view === "restore" && <RestoreView targetSystem={system} />}
                 {view === "settings" && (
-                  <SettingsView system={system} onRescan={() => runDetection(true)} updater={updater} requirements={requirements} />
+                  <SettingsView system={system} onRescan={() => runDetection(true)} updater={updater} requirements={requirements} activities={island.activities} />
                 )}
               </div>
             </div>

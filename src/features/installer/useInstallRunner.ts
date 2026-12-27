@@ -6,12 +6,11 @@ export function useInstallRunner() {
   const island = useDynamicIsland();
 
   return useCallback(
-    async (manager: string, packages: string[]) => {
+    async (manager: string, packages: string[], jobId: string) => {
       if (!packages.length) {
         throw new Error("Select at least one package to install.");
       }
 
-      const jobId = `install-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       const unlisten = await listenInstallProgress((progress) => {
         if (progress.jobId !== jobId) return;
         const ratio = progress.total ? progress.completed / progress.total : 0;
@@ -44,8 +43,8 @@ export function useInstallRunner() {
         const summary = await installPackages({ jobId, manager, packages });
         island.update(id, {
           kind: summary.succeeded ? "success" : "error",
-          title: summary.succeeded ? "Installation complete" : "Installation stopped",
-          message: summary.message,
+          title: summary.succeeded ? "Installation verified" : summary.status === "partial" ? "Partially restored" : summary.status === "cancelled" ? "Installation cancelled" : "Installation stopped",
+          message: summary.status === "partial" ? `${summary.verifiedPackages.length}/${packages.length} verified. ${summary.message}` : summary.message,
           progress: summary.succeeded ? 1 : undefined,
           progressLabel: summary.succeeded ? `${packages.length}/${packages.length}` : undefined,
         });

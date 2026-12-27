@@ -4,7 +4,8 @@ import type { SystemInfo } from "../../types";
 import type { useUpdater } from "../../hooks/useUpdater";
 import type { RequirementsState } from "../../hooks/useRequirements";
 import { LiquidPanel } from "../liquid-edges/LiquidPanel";
-import { isNative, uninstallApplication } from "../../lib/tauri";
+import { exportActivityLog, isNative, uninstallApplication } from "../../lib/tauri";
+import type { ActivityRecord } from "../dynamic-island/DynamicIslandContext";
 import { RequirementsPanel } from "./RequirementsPanel";
 import { useStaggerIn } from "../motion/useStaggerIn";
 import { Doodle, Person } from "../../figures/Figure";
@@ -13,7 +14,7 @@ import { CompleteCheck, useKeyedOneShot } from "../../motion/useCompletion";
 
 type Updater = ReturnType<typeof useUpdater>;
 
-export function SettingsView({ system, onRescan, updater, requirements }: { system: SystemInfo | null; onRescan: () => void; updater: Updater; requirements: RequirementsState }) {
+export function SettingsView({ system, onRescan, updater, requirements, activities }: { system: SystemInfo | null; onRescan: () => void; updater: Updater; requirements: RequirementsState; activities: ActivityRecord[] }) {
   const motion = useMotion();
   const motionLevels: { id: MotionLevel; label: string }[] = [
     { id: "full", label: "Full" },
@@ -22,6 +23,8 @@ export function SettingsView({ system, onRescan, updater, requirements }: { syst
   ];
   const [uninstalling, setUninstalling] = useState(false);
   const [uninstallError, setUninstallError] = useState<string | null>(null);
+  const [exportingLog, setExportingLog] = useState(false);
+  const [logMessage, setLogMessage] = useState<string | null>(null);
   const windowsApp = isNative && (system?.os === "Windows" || /Win/i.test(navigator.platform));
   const uninstallBusy = uninstalling || requirements.installing !== null || requirements.installingAll || updater.status === "downloading";
   const handleUninstall = async () => {
@@ -31,6 +34,16 @@ export function SettingsView({ system, onRescan, updater, requirements }: { syst
     try { await uninstallApplication(); }
     catch (cause) { setUninstallError(cause instanceof Error ? cause.message : String(cause)); }
     finally { setUninstalling(false); }
+  };
+  const handleExportLog = async () => {
+    setExportingLog(true);
+    setLogMessage(null);
+    try {
+      const path = await exportActivityLog(activities, system, updater.version);
+      setLogMessage(path ? `Saved activity log to ${path}` : "Log export cancelled.");
+    } catch (cause) {
+      setLogMessage(`Could not export log: ${cause instanceof Error ? cause.message : String(cause)}`);
+    } finally { setExportingLog(false); }
   };
   const [showAll, setShowAll] = useState(false);
   const managers = system?.packageManagers ?? [];
@@ -114,6 +127,14 @@ export function SettingsView({ system, onRescan, updater, requirements }: { syst
 
       <RequirementsPanel requirements={requirements} />
 
+      <LiquidPanel className="settings-info-panel settings-log-panel" accent="violet">
+        <div className="settings-log-content">
+          <span className="settings-info-icon"><FileMdIcon size={17} /></span>
+          <div><span className="section-kicker">Diagnostics</span><h3>Export activity log</h3><p>Save the last {activities.length} operation messages from this app profile. The file may include package names or local paths; review it before sharing.</p>{logMessage && <p className="settings-log-result" role="status">{logMessage}</p>}</div>
+          <button className="button button-quiet" onClick={() => void handleExportLog()} disabled={exportingLog}>{exportingLog ? "Preparing…" : "Export Markdown"}</button>
+        </div>
+      </LiquidPanel>
+
       <LiquidPanel className="settings-manager-panel" accent="mint">
         <div className="settings-section-top">
           <div><span className="section-kicker">This machine</span><h3>Package managers <span>{available} available</span></h3></div>
@@ -151,7 +172,7 @@ export function SettingsView({ system, onRescan, updater, requirements }: { syst
           <span className="settings-info-icon" data-amb="sway"><FileMdIcon size={17} /></span>
           <h3>Portable backup</h3>
           <p>Readable Markdown with versioned metadata and selected configuration files.</p>
-          <span>schema v1 · utf-8</span>
+          <span>schema v2 · utf-8 · v1 import supported</span>
         </div></LiquidPanel>
         <LiquidPanel className="settings-info-panel" accent="mint"><div>
           <span className="settings-info-icon" data-amb="sway"><ShieldCheckIcon size={17} /></span>

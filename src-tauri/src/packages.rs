@@ -92,7 +92,7 @@ fn parse_winget_export(output: &str) -> Result<Vec<String>, String> {
         .collect())
 }
 
-async fn scan_winget_packages() -> Result<Vec<String>, String> {
+pub(crate) async fn scan_winget_packages() -> Result<Vec<String>, String> {
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -116,10 +116,9 @@ async fn scan_winget_packages() -> Result<Vec<String>, String> {
         Duration::from_secs(180),
     )
     .await;
-    let contents = if result.is_ok() {
-        fs::read_to_string(&path).map_err(|error| error.to_string())
-    } else {
-        Err(result.unwrap_err())
+    let contents = match result {
+        Ok(_) => fs::read_to_string(&path).map_err(|error| error.to_string()),
+        Err(error) => Err(error),
     };
     let _ = fs::remove_file(&path);
     parse_winget_export(&contents?)
@@ -155,16 +154,6 @@ fn parse_windows_inventory(output: &str) -> Result<Vec<PackageRecord>, String> {
             })
         })
         .collect())
-}
-
-fn parse_scoop_list(output: &str) -> Vec<String> {
-    output
-        .lines()
-        .skip_while(|line| !line.trim_start().starts_with("----"))
-        .skip(1)
-        .filter(|line| !line.trim().is_empty())
-        .filter_map(|line| line.split_whitespace().next().map(ToOwned::to_owned))
-        .collect()
 }
 
 fn parse_choco_list(output: &str) -> Vec<String> {
@@ -227,8 +216,7 @@ fn parse_gentoo_world(output: &str) -> Vec<String> {
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#') && !line.starts_with('@'))
         .filter_map(|atom| {
-            let atom =
-                atom.trim_start_matches(|character| matches!(character, '<' | '>' | '=' | '~'));
+            let atom = atom.trim_start_matches(['<', '>', '=', '~']);
             let atom = atom.split("::").next()?.split(':').next()?;
             let atom = match atom.rsplit_once('-') {
                 Some((name, version)) if version.starts_with(|c: char| c.is_ascii_digit()) => name,
@@ -244,6 +232,134 @@ fn parse_gentoo_world(output: &str) -> Vec<String> {
             .then(|| atom.to_string())
         })
         .collect()
+}
+
+pub(crate) fn parse_nix_profile(output: &str) -> Result<Vec<String>, String> {
+    let value: serde_json::Value = serde_json::from_str(output)
+        .map_err(|error| format!("Nix profile returned invalid JSON: {error}"))?;
+    let entries = value
+        .get("elements")
+        .and_then(serde_json::Value::as_object)
+        .or_else(|| value.as_object())
+        .ok_or("Nix profile did not return a JSON object with profile elements.")?;
+    Ok(entries
+        .values()
+        .filter_map(|entry| {
+            let source = entry.get("originalUrl")?.as_str()?;
+            if source != "nixpkgs"
+                && source != "flake:nixpkgs"
+                && !source.starts_with("github:NixOS/nixpkgs/")
+            {
+                return None;
+            }
+            let attr = entry.get("attrPath")?.as_str()?;
+            let name = attr.rsplit('.').next()?;
+            (name.len() <= 128
+                && !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '+')))
+            .then(|| name.to_string())
+        })
+        .collect())
+}
+
+fn slackware_archive_dirs() -> Vec<PathBuf> {
+    let mut dirs = vec![
+        PathBuf::from("/var/cache/packages"),
+        PathBuf::from("/var/cache/slackpkg/packages"),
+    ];
+    if let Some(home) = std::env::var_os("HOME") {
+        dirs.push(PathBuf::from(home).join(".cache/distromigrator/slackware-packages"));
+    }
+    dirs
+}
+
+pub(crate) fn slackware_archive_for(name: &str) -> Option<PathBuf> {
+    if name.is_empty()
+        || name.starts_with('-')
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+'))
+    {
+        return None;
+    }
+    find_slackware_archive(name, &slackware_archive_dirs())
+}
+
+fn find_slackware_archive(name: &str, directories: &[PathBuf]) -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    for directory in directories {
+        let Ok(entries) = fs::read_dir(directory) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let valid_archive = matches!(
+                path.extension().and_then(|ext| ext.to_str()),
+                Some("tgz" | "txz" | "tbz" | "tlz")
+            );
+            let exact_package = path
+                .file_stem()
+                .and_then(|file| file.to_str())
+                .and_then(|file| file.strip_prefix(&format!("{name}-")))
+                .and_then(|rest| rest.split('-').next())
+                .is_some_and(|version| version.starts_with(|c: char| c.is_ascii_digit()));
+            if entry.file_type().is_ok_and(|kind| kind.is_file())
+                && valid_archive
+                && exact_package
+                && let Ok(path) = fs::canonicalize(path)
+            {
+                candidates.push(path);
+            }
+        }
+    }
+    candidates.sort();
+    (candidates.len() == 1).then(|| candidates.remove(0))
+}
+
+pub(crate) fn has_slackware_archives() -> bool {
+    slackware_archive_dirs().iter().any(|directory| {
+        fs::read_dir(directory).ok().is_some_and(|entries| {
+            entries.flatten().any(|entry| {
+                entry.file_type().is_ok_and(|kind| kind.is_file())
+                    && matches!(
+                        entry.path().extension().and_then(|ext| ext.to_str()),
+                        Some("tgz" | "txz" | "tbz" | "tlz")
+                    )
+            })
+        })
+    })
+}
+
+pub(crate) fn scan_slackware_database(path: &Path) -> Result<Vec<PackageRecord>, String> {
+    let entries =
+        fs::read_dir(path).map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
+    let mut packages = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|error| error.to_string())?;
+        if !entry
+            .file_type()
+            .map_err(|error| error.to_string())?
+            .is_file()
+        {
+            continue;
+        }
+        let filename = entry.file_name().to_string_lossy().to_string();
+        // Slackware records name-version-arch-build. The archive itself is not retained here.
+        let parts = filename.rsplitn(4, '-').collect::<Vec<_>>();
+        if parts.len() != 4 || parts[3].is_empty() {
+            continue;
+        }
+        packages.push(PackageRecord {
+            name: parts[3].into(),
+            version: parts[2].into(),
+            manager: "pkgtools-inventory".into(),
+            explicitly_installed: true,
+        });
+    }
+    packages.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(packages)
 }
 
 pub async fn scan_packages(system: &SystemInfo) -> (Vec<PackageRecord>, Vec<String>) {
@@ -264,16 +380,6 @@ pub async fn scan_packages(system: &SystemInfo) -> (Vec<PackageRecord>, Vec<Stri
         if system
             .package_managers
             .iter()
-            .any(|manager| manager.id == "scoop" && manager.available)
-        {
-            match read_command("scoop", &["list"]).await {
-                Ok(output) => result.extend(records("scoop", parse_scoop_list(&output))),
-                Err(error) => warnings.push(format!("Scoop scan failed: {error}")),
-            }
-        }
-        if system
-            .package_managers
-            .iter()
             .any(|manager| manager.id == "choco" && manager.available)
         {
             match read_command("choco", &["list", "--limit-output"]).await {
@@ -281,16 +387,14 @@ pub async fn scan_packages(system: &SystemInfo) -> (Vec<PackageRecord>, Vec<Stri
                 Err(error) => warnings.push(format!("Chocolatey scan failed: {error}")),
             }
         }
-        if result.is_empty() {
-            match scan_windows_inventory().await {
-                Ok(apps) => {
-                    if !apps.is_empty() {
-                        warnings.push("Using offline Windows app inventory. Display names are included in the Markdown, but need package IDs before automatic installation. Repair or update App Installer / WinGet, then rescan for installable IDs.".into());
-                    }
-                    result.extend(apps);
+        match scan_windows_inventory().await {
+            Ok(apps) => {
+                if !apps.is_empty() {
+                    warnings.push("Windows registry display names are included as inventory only. They are never treated as verified installation IDs.".into());
                 }
-                Err(error) => warnings.push(format!("Offline Windows inventory failed: {error}")),
+                result.extend(apps);
             }
+            Err(error) => warnings.push(format!("Windows registry inventory failed: {error}")),
         }
         return (result, warnings);
     }
@@ -301,7 +405,33 @@ pub async fn scan_packages(system: &SystemInfo) -> (Vec<PackageRecord>, Vec<Stri
         .map(|distro| distro.family.as_str())
         .unwrap_or("linux");
 
-    match family {
+    let native_manager = match family {
+        "arch" => Some("pacman"),
+        "debian" => Some("apt"),
+        "fedora" => Some("dnf"),
+        "suse" => Some("zypper"),
+        "alpine" => Some("apk"),
+        "void" => Some("xbps"),
+        "gentoo" => Some("emerge"),
+        "nixos" => Some("nix"),
+        "slackware" => None,
+        _ => None,
+    };
+    let native_available = native_manager.is_none_or(|manager| {
+        system
+            .package_managers
+            .iter()
+            .any(|candidate| candidate.id == manager && candidate.available)
+    });
+    if !native_available {
+        warnings.push(format!(
+            "Native manager `{}` was not detected; system packages were not scanned.",
+            native_manager.unwrap_or_default()
+        ));
+    }
+
+    if native_available {
+        match family {
         "arch" => {
             match read_command("pacman", &["-Qqe"]).await {
                 Ok(output) => result.extend(records(
@@ -372,7 +502,26 @@ pub async fn scan_packages(system: &SystemInfo) -> (Vec<PackageRecord>, Vec<Stri
                 Err(error) => warnings.push(format!("Portage world file could not be read: {error}")),
             }
         }
+        "nixos" => {
+            match read_command("nix", &["profile", "list", "--json"]).await {
+                Ok(output) => match parse_nix_profile(&output) {
+                    Ok(names) => result.extend(records("nix", names)),
+                    Err(error) => warnings.push(error),
+                },
+                Err(error) => warnings.push(format!("Nix user profile scan failed: {error}")),
+            }
+            warnings.push("NixOS system packages and non-nixpkgs or flake profile entries require declarative/manual restoration; system configuration was not changed.".into());
+        }
+        "slackware" => {
+            let database = if Path::new("/var/lib/pkgtools/packages").is_dir() { Path::new("/var/lib/pkgtools/packages") } else { Path::new("/var/log/packages") };
+            match scan_slackware_database(database) {
+                Ok(packages) => result.extend(packages),
+                Err(error) => warnings.push(error),
+            }
+            warnings.push("Slackware pkgtools stores installed package records, not installable archives. Restore needs a separately verified local archive and is disabled for inventory entries.".into());
+        }
         other => warnings.push(format!("No explicit-package scanner is available for the {other} distro family. Cross-distro stores will still be scanned.")),
+    }
     }
 
     if system
@@ -431,7 +580,7 @@ fn should_skip_directory(name: &str) -> bool {
     )
 }
 
-fn collect_files(path: &Path, root: &Path, entries: &mut Vec<PathBuf>, warnings: &mut Vec<String>) {
+fn collect_files(path: &Path, entries: &mut Vec<PathBuf>, warnings: &mut Vec<String>) {
     let Ok(read_dir) = fs::read_dir(path) else {
         warnings.push(format!("Could not read {}", path.display()));
         return;
@@ -462,7 +611,7 @@ fn collect_files(path: &Path, root: &Path, entries: &mut Vec<PathBuf>, warnings:
             if should_skip_directory(&child.file_name().to_string_lossy()) {
                 continue;
             }
-            collect_files(&child_path, root, entries, warnings);
+            collect_files(&child_path, entries, warnings);
         } else if metadata.is_file() {
             entries.push(child_path);
         }
@@ -510,7 +659,7 @@ pub fn scan_dotfiles(paths: &[String]) -> (Vec<DotfileBackup>, Vec<String>) {
 
         let mut files = Vec::new();
         if metadata.is_dir() {
-            collect_files(&path, &path, &mut files, &mut warnings);
+            collect_files(&path, &mut files, &mut warnings);
         } else if metadata.is_file() {
             files.push(path.clone());
         }
@@ -614,8 +763,8 @@ pub fn discover_config_paths(package_names: &[String], tool_ids: &[String]) -> V
 #[cfg(test)]
 mod tests {
     use super::{
-        parse_apk_world, parse_gentoo_world, parse_winget_export, parse_xbps_manual,
-        parse_zypper_explicit,
+        parse_apk_world, parse_gentoo_world, parse_nix_profile, parse_winget_export,
+        parse_xbps_manual, parse_zypper_explicit,
     };
 
     #[test]
@@ -655,6 +804,47 @@ mod tests {
             ["app-vcs/git", "dev-lang/python"]
         );
     }
+
+    #[test]
+    fn nix_profile_only_keeps_nixpkgs_entries() {
+        let json = r#"{"version":2,"elements":{"git":{"originalUrl":"nixpkgs","attrPath":"legacyPackages.x86_64-linux.git"},"custom":{"originalUrl":"github:owner/repo","attrPath":"packages.x86_64-linux.custom"}}}"#;
+        assert_eq!(parse_nix_profile(json).unwrap(), ["git"]);
+    }
+
+    #[test]
+    fn slackware_database_does_not_invent_archives() {
+        let path = std::env::temp_dir().join(format!(
+            "distromigrator-pkgtools-test-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join("git-2.50-x86_64-1"), "PACKAGE NAME: git").unwrap();
+        let records = super::scan_slackware_database(&path).unwrap();
+        assert_eq!(records[0].name, "git");
+        assert_eq!(records[0].version, "2.50");
+        assert_eq!(records[0].manager, "pkgtools-inventory");
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn slackware_plans_only_an_existing_exact_name_archive() {
+        let directory = std::env::temp_dir().join(format!(
+            "distromigrator-slackware-cache-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join("git-2.50-x86_64-1.txz"), b"archive").unwrap();
+        std::fs::write(directory.join("git-extra-1-x86_64-1.txz"), b"archive").unwrap();
+        let found = super::find_slackware_archive("git", std::slice::from_ref(&directory));
+        assert_eq!(found.unwrap().file_name().unwrap(), "git-2.50-x86_64-1.txz");
+        assert!(super::find_slackware_archive("curl", std::slice::from_ref(&directory)).is_none());
+        assert!(
+            super::find_slackware_archive("../git", std::slice::from_ref(&directory)).is_none()
+        );
+        std::fs::write(directory.join("git-2.51-x86_64-1.txz"), b"archive").unwrap();
+        assert!(super::find_slackware_archive("git", std::slice::from_ref(&directory)).is_none());
+        std::fs::remove_dir_all(directory).unwrap();
+    }
     #[test]
     fn windows_offline_inventory_preserves_names_and_versions_without_install_ids() {
         let apps = super::parse_windows_inventory(
@@ -666,11 +856,5 @@ mod tests {
         assert_eq!(apps[0].manager, "windows-inventory");
         assert!(super::parse_windows_inventory("[]").unwrap().is_empty());
         assert!(super::parse_windows_inventory("not JSON").is_err());
-    }
-    #[test]
-    fn scoop_inventory_ignores_preamble_headers_and_empty_lines() {
-        let list = "Installed apps:\n\nName Version Source Updated Info\n---- ------- ------ ------- ----\ngit 2.50 main 2026-12-02\n7zip 24.0 main 2026-12-02\n";
-        assert_eq!(super::parse_scoop_list(list), ["git", "7zip"]);
-        assert!(super::parse_scoop_list("No apps installed.").is_empty());
     }
 }

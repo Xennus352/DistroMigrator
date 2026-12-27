@@ -157,6 +157,8 @@ pub struct InstallSummary {
     pub succeeded: bool,
     pub exit_code: Option<i32>,
     pub message: String,
+    pub verified_packages: Vec<String>,
+    pub status: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
