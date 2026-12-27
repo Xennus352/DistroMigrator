@@ -1,0 +1,91 @@
+/*
+  Sidebar navigation state styling.
+  Scoped under .app-sidebar so these rules win over App.css and motion.css
+  regardless of their load order. Layout, size and spacing live elsewhere.
+*/
+
+.app-sidebar .sidebar-nav button {
+  border-color: transparent;
+  background: transparent;
+  color: var(--body);
+  transition:
+    background-color var(--fast) var(--ease),
+    border-color var(--fast) var(--ease),
+    color var(--fast) var(--ease),
+    box-shadow var(--fast) var(--ease);
+}
+
+.app-sidebar .sidebar-nav button .nav-icon {
+  color: inherit;
+  transition:
+    background-color var(--fast) var(--ease),
+    color var(--fast) var(--ease);
+}
+
+.app-sidebar .sidebar-nav button:hover {
+  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+  background: var(--nav-hover-bg);
+  color: var(--accent);
+}
+
+.app-sidebar .sidebar-nav button:hover .nav-icon {
+  color: var(--accent);
+}
+
+.app-sidebar .sidebar-nav button:focus-visible {
+  outline: 2.5px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.app-sidebar .sidebar-nav button.is-active {
+  border-color: var(--nav-active-border);
+  background: var(--nav-active-bg);
+  color: var(--nav-active-fg);
+  box-shadow: var(--nav-active-shadow);
+}
+
+.app-sidebar .sidebar-nav button.is-active:hover {
+  border-color: var(--nav-active-border);
+  background: var(--nav-active-bg);
+  color: var(--nav-active-fg);
+  box-shadow: var(--nav-active-shadow);
+}
+
+.app-sidebar .sidebar-nav button.is-active .nav-icon {
+  background: var(--nav-active-icon-bg);
+  color: var(--nav-active-fg);
+}
+
+.app-sidebar .sidebar-nav .nav-update-dot {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.app-sidebar .sidebar-nav button.is-active .nav-update-dot {
+  background: var(--nav-active-fg);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--nav-active-fg) 26%, transparent);
+}
+
+@media (prefers-contrast: more) {
+  .app-sidebar .sidebar-nav button:focus-visible {
+    outline-width: 3px;
+    outline-offset: 3px;
+  }
+
+  .app-sidebar .sidebar-nav button:hover {
+    border-color: var(--accent);
+  }
+
+  .app-sidebar .sidebar-nav button.is-active,
+  .app-sidebar .sidebar-nav button.is-active:hover {
+    box-shadow: var(--nav-active-shadow), inset 0 0 0 1px var(--nav-active-border);
+  }
+
+  .app-sidebar .sidebar-nav .nav-update-dot {
+    box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 4.5px var(--accent);
+  }
+
+  .app-sidebar .sidebar-nav button.is-active .nav-update-dot {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--nav-active-fg) 45%, transparent);
+  }
+}

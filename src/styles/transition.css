@@ -1,0 +1,530 @@
+/*
+  Page transition (SVG line draw) + ultra-smooth motion pass.
+  Import AFTER App.css and motion.css so these rules refine them:
+      import "./styles/transition.css";
+  Pairs with src/components/PageTransition.tsx.
+
+  Only transform / opacity / stroke-dashoffset animate. No filters, no blur,
+  no layout work. Reduced motion, motion-off and hidden-window are respected.
+*/
+
+:root {
+  --dm-ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --dm-ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --dm-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dm-fast: 140ms;
+  --dm-base: 200ms;
+  --dm-slow: 260ms;
+  --dm-pt-ms: 640ms;
+}
+
+/* ===== PAGE TRANSITION (SVG LINE DRAW) ===== */
+
+.page-transition {
+  position: absolute;
+  inset: 5px;
+  z-index: 5;
+  overflow: hidden;
+  border-radius: calc(var(--r-lg, 16px) - 5px);
+  pointer-events: none;
+  user-select: none;
+  animation: dm-pt-fade var(--dm-pt-ms, 640ms) var(--dm-ease-out-quint) both;
+  will-change: opacity;
+}
+
+.page-transition svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  color: var(--accent, #086579);
+}
+
+.page-transition svg rect,
+.page-transition svg path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.page-transition-outline,
+.page-transition-echo,
+.page-transition-tick,
+.page-transition-rule,
+.page-transition-slash {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  will-change: stroke-dashoffset;
+  animation-name: dm-pt-draw;
+  animation-timing-function: var(--dm-ease-out-expo);
+  animation-fill-mode: both;
+}
+
+/* Main frame: 10ms + 400ms = done at 410ms. */
+.page-transition-outline {
+  stroke: var(--accent, #086579);
+  stroke-width: 1.5px;
+  animation-duration: 400ms;
+  animation-delay: 10ms;
+}
+
+/* Echo frame: 60ms + 420ms = done at 480ms. */
+.page-transition-echo {
+  stroke: var(--line-strong, #171a1f);
+  stroke-width: 1px;
+  stroke-opacity: 0.3;
+  animation-duration: 420ms;
+  animation-delay: 60ms;
+}
+
+.page-transition-tick--lead {
+  stroke: var(--accent, #086579);
+  stroke-width: 1.6px;
+  stroke-opacity: 0.9;
+  animation-duration: 220ms;
+  animation-delay: 130ms;
+}
+
+.page-transition-tick--tail {
+  stroke: var(--line-strong, #171a1f);
+  stroke-width: 1.4px;
+  stroke-opacity: 0.55;
+  animation-duration: 230ms;
+  animation-delay: 200ms;
+}
+
+.page-transition-rule {
+  stroke: var(--accent, #086579);
+  stroke-width: 1.6px;
+  animation-duration: 200ms;
+  animation-delay: 170ms;
+}
+
+.page-transition-slash {
+  stroke: var(--accent, #086579);
+  stroke-width: 1.5px;
+  stroke-opacity: 0.65;
+  animation-duration: 220ms;
+  animation-delay: 250ms;
+}
+
+/* Accent dot: 200ms + 220ms = done at 420ms. */
+.page-transition-dot {
+  fill: var(--accent, #086579);
+  opacity: 0;
+  transform: scale(0);
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform, opacity;
+  animation: dm-pt-dot 220ms var(--dm-ease-out-expo) 200ms both;
+}
+
+/* Backward navigation: mirror the marks and reverse the secondary stagger. */
+.page-transition[data-dir="-1"] .page-transition-svg {
+  transform: scaleX(-1);
+}
+
+.page-transition[data-dir="-1"] .page-transition-tick--lead {
+  animation-delay: 200ms;
+}
+
+.page-transition[data-dir="-1"] .page-transition-tick--tail {
+  animation-delay: 130ms;
+}
+
+.page-transition[data-dir="-1"] .page-transition-rule {
+  animation-delay: 150ms;
+}
+
+.page-transition[data-dir="-1"] .page-transition-slash {
+  animation-delay: 230ms;
+}
+
+@keyframes dm-pt-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+/* Hold the drawn frame, then fade the whole sheet over the last ~140ms. */
+@keyframes dm-pt-fade {
+  0%, 78% {
+    opacity: 1;
+    visibility: visible;
+  }
+  100% {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+@keyframes dm-pt-dot {
+  from { opacity: 0; transform: scale(0); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+/* The SVG line draw replaces the old opaque panel wipe. */
+.page-wipe {
+  display: none !important;
+}
+
+/* ===== VIEW ENTRANCE =====
+   Replaces the 160ms view-in pop. `backwards` fill only: once the entrance
+   settles, normal styles (and any inline transforms) own the frame again. */
+
+.view-frame {
+  animation: dm-view-in 520ms var(--dm-ease-out-expo) backwards;
+}
+
+@keyframes dm-view-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.995); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ===== SMOOTH CONTROLS ===== */
+
+.button,
+.icon-button,
+.theme-switch {
+  transition:
+    transform 180ms var(--dm-ease-out-expo),
+    background-color 160ms var(--dm-ease-out-quint),
+    border-color 160ms var(--dm-ease-out-quint),
+    color 160ms var(--dm-ease-out-quint),
+    opacity 160ms var(--dm-ease-out-quint);
+}
+
+.button:hover:not(:disabled),
+.icon-button:hover:not(:disabled),
+.theme-switch:hover {
+  transform: translateY(-1px) scale(1.015);
+}
+
+.button:active:not(:disabled),
+.icon-button:active:not(:disabled),
+.theme-switch:active {
+  transform: translateY(1px) scale(0.985);
+}
+
+.sidebar-nav button {
+  transition:
+    background-color 170ms var(--dm-ease-out-quint),
+    color 170ms var(--dm-ease-out-quint),
+    border-color 170ms var(--dm-ease-out-quint),
+    box-shadow 200ms var(--dm-ease-out-quint);
+}
+
+.nav-icon {
+  transition:
+    background-color 180ms var(--dm-ease-out-quint),
+    color 160ms var(--dm-ease-out-quint);
+}
+
+/* ===== SMOOTH SURFACES ===== */
+
+.liquid-panel {
+  transition:
+    border-color 160ms var(--dm-ease-out-quint),
+    background-color 220ms var(--dm-ease-out-quint),
+    box-shadow 240ms var(--dm-ease-out-quint);
+}
+
+.liquid-panel-inner {
+  transition:
+    background-color 220ms var(--dm-ease-out-quint),
+    transform 260ms var(--dm-ease-out-expo);
+}
+
+.liquid-card {
+  transition:
+    transform 200ms var(--dm-ease-out-expo),
+    border-color 160ms var(--dm-ease-out-quint),
+    background-color 200ms var(--dm-ease-out-quint);
+}
+
+.liquid-card:hover {
+  transform: translateY(-1.5px);
+}
+
+/* Data rows never move or scale; only their paint eases. */
+.tool-row,
+.package-table-row,
+.restore-item,
+.settings-manager-tile,
+.settings-requirement-row {
+  transition:
+    transform 200ms var(--dm-ease-out-expo),
+    background-color 160ms var(--dm-ease-out-quint),
+    border-color 160ms var(--dm-ease-out-quint),
+    box-shadow 160ms var(--dm-ease-out-quint);
+}
+
+.manager-chip,
+.path-chip,
+.detected-count,
+.filter-tabs button,
+.search-field,
+.settings-motion-switch button {
+  transition:
+    transform 180ms var(--dm-ease-out-expo),
+    background-color 160ms var(--dm-ease-out-quint),
+    border-color 160ms var(--dm-ease-out-quint),
+    color 160ms var(--dm-ease-out-quint),
+    box-shadow 200ms var(--dm-ease-out-quint);
+}
+
+.path-chip:hover,
+.detected-count:hover {
+  transform: translateY(-1px);
+}
+
+.custom-check {
+  transition:
+    background-color 180ms var(--dm-ease-out-quint),
+    border-color 180ms var(--dm-ease-out-quint),
+    transform 180ms var(--dm-ease-out-expo),
+    box-shadow 180ms var(--dm-ease-out-quint);
+}
+
+/* ===== PREFERENCES ===== */
+
+:root[data-motion="off"] .page-transition,
+:root[data-motion="off"] .page-wipe {
+  display: none !important;
+}
+
+:root[data-motion="off"] .view-frame {
+  animation: none !important;
+}
+
+:root[data-app-hidden] .page-transition,
+:root[data-app-hidden] .page-transition *,
+:root[data-app-hidden] .view-frame {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-transition,
+  .page-wipe {
+    display: none !important;
+  }
+
+  .view-frame {
+    animation: none !important;
+  }
+
+  .view-frame,
+  .liquid-panel,
+  .liquid-panel-inner,
+  .liquid-card,
+  .button,
+  .icon-button,
+  .theme-switch,
+  .sidebar-nav button,
+  .nav-icon,
+  .tool-row,
+  .package-table-row,
+  .restore-item,
+  .settings-manager-tile,
+  .settings-requirement-row,
+  .manager-chip,
+  .path-chip,
+  .detected-count,
+  .filter-tabs button,
+  .search-field,
+  .settings-motion-switch button,
+  .custom-check {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .page-transition-outline {
+    stroke-width: 2px;
+  }
+
+  .page-transition-echo {
+    stroke-width: 1.4px;
+    stroke-opacity: 0.5;
+  }
+
+  .page-transition-tick--tail {
+    stroke-opacity: 0.85;
+  }
+}
+
+/* ===== LEANING, WOBBLE & TACTILE CONTENT =====
+   Restores the playful lean the redesign had flattened: active nav and tabs
+   tip toward the pointer, cards and kickers breathe on a slow lean, and data
+   rows lean slightly into the cursor without ever breaking grid alignment. */
+
+@keyframes dm-lean {
+  0%, 100% { rotate: calc(var(--lean, 0.4deg) * -1); }
+  50% { rotate: var(--lean, 0.4deg); }
+}
+
+@keyframes dm-icon-wobble {
+  0%, 100% { rotate: -4deg; }
+  45% { rotate: 5deg; }
+  72% { rotate: -2deg; }
+}
+
+@keyframes dm-tab-wobble {
+  0%, 100% { transform: translateY(-1px) rotate(-0.8deg); }
+  38% { transform: translateY(-2px) rotate(0.9deg); }
+  70% { transform: translateY(-1px) rotate(-1.4deg); }
+}
+
+.view-heading.is-live .section-kicker,
+.overview-intro.is-live .section-kicker,
+.settings-heading.is-live .section-kicker {
+  display: inline-block;
+  --lean: 0.55deg;
+  animation: dm-lean calc(7.2s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.liquid-card.is-live,
+.is-live .liquid-card {
+  --lean: 0.32deg;
+  animation: dm-lean calc(9.4s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.liquid-card.is-live:nth-child(2),
+.is-live .liquid-card:nth-child(2) {
+  --lean: 0.45deg;
+  animation-delay: -2.8s;
+}
+
+.liquid-card:hover {
+  transform: translateY(-2px) rotate(-0.35deg);
+}
+
+.is-live .filter-tabs button,
+.is-live .settings-motion-switch button {
+  --lean: 0.45deg;
+  animation: dm-lean calc(6.8s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .filter-tabs button:nth-child(2n),
+.is-live .settings-motion-switch button:nth-child(2n) {
+  animation-delay: -2.1s;
+}
+
+.is-live .filter-tabs button.is-active {
+  --lean: 0.7deg;
+}
+
+.sidebar-nav button {
+  transform-origin: 14% 50%;
+  transition:
+    transform 220ms var(--dm-ease-out-expo),
+    background-color 170ms var(--dm-ease-out-quint),
+    color 170ms var(--dm-ease-out-quint),
+    border-color 170ms var(--dm-ease-out-quint),
+    box-shadow 200ms var(--dm-ease-out-quint);
+}
+
+.sidebar-nav button:hover {
+  transform: translateX(2px) rotate(-0.7deg);
+}
+
+.sidebar-nav button:active {
+  transform: translateX(1px) rotate(0.4deg) scale(0.985);
+}
+
+.nav-icon {
+  transform-origin: 50% 50%;
+}
+
+.sidebar-nav button:hover .nav-icon {
+  animation: dm-icon-wobble calc(1.7s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.filter-tabs button:hover,
+.settings-motion-switch button:hover {
+  animation: dm-tab-wobble calc(1.9s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.tool-row:hover,
+.package-table-row:hover,
+.restore-item:hover,
+.settings-manager-tile:hover,
+.settings-requirement-row:hover {
+  transform: translateX(2px) rotate(-0.25deg);
+}
+
+.tool-row:nth-child(even):hover,
+.package-table-row:nth-child(even):hover,
+.restore-item:nth-child(even):hover,
+.settings-manager-tile:nth-child(even):hover,
+.settings-requirement-row:nth-child(even):hover {
+  transform: translateX(2px) rotate(0.25deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view-heading.is-live .section-kicker,
+  .overview-intro.is-live .section-kicker,
+  .settings-heading.is-live .section-kicker,
+  .liquid-card.is-live,
+  .is-live .liquid-card,
+  .is-live .filter-tabs button,
+  .is-live .settings-motion-switch button,
+  .sidebar-nav button:hover .nav-icon,
+  .filter-tabs button:hover,
+  .settings-motion-switch button:hover {
+    animation: none !important;
+  }
+
+  .sidebar-nav button,
+  .sidebar-nav button:hover,
+  .sidebar-nav button:active,
+  .nav-icon,
+  .liquid-card:hover,
+  .filter-tabs button:hover,
+  .settings-motion-switch button:hover,
+  .tool-row:hover,
+  .package-table-row:hover,
+  .restore-item:hover,
+  .settings-manager-tile:hover,
+  .settings-requirement-row:hover {
+    transform: none !important;
+    rotate: none !important;
+  }
+}
+
+:root[data-motion="off"] .view-heading .section-kicker,
+:root[data-motion="off"] .overview-intro .section-kicker,
+:root[data-motion="off"] .settings-heading .section-kicker,
+:root[data-motion="off"] .liquid-card.is-live,
+:root[data-motion="off"] .liquid-card,
+:root[data-motion="off"] .filter-tabs button,
+:root[data-motion="off"] .settings-motion-switch button,
+:root[data-motion="off"] .nav-icon {
+  animation: none !important;
+}
+
+:root[data-motion="off"] .sidebar-nav button,
+:root[data-motion="off"] .sidebar-nav button:hover,
+:root[data-motion="off"] .sidebar-nav button:active,
+:root[data-motion="off"] .nav-icon,
+:root[data-motion="off"] .liquid-card:hover,
+:root[data-motion="off"] .filter-tabs button:hover,
+:root[data-motion="off"] .settings-motion-switch button:hover,
+:root[data-motion="off"] .tool-row:hover,
+:root[data-motion="off"] .package-table-row:hover,
+:root[data-motion="off"] .restore-item:hover,
+:root[data-motion="off"] .settings-manager-tile:hover,
+:root[data-motion="off"] .settings-requirement-row:hover {
+  transform: none !important;
+  rotate: none !important;
+}
+
+:root[data-motion="calm"] .liquid-card,
+:root[data-motion="calm"] .filter-tabs button,
+:root[data-motion="calm"] .settings-motion-switch button {
+  animation: none !important;
+}

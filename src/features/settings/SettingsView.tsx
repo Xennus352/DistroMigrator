@@ -1,0 +1,165 @@
+import { useRef, useState } from "react";
+import { ArrowClockwiseIcon, ArrowDownIcon, CheckCircleIcon, DownloadSimpleIcon, FileMdIcon, ShieldCheckIcon, TrashIcon } from "@phosphor-icons/react";
+import type { SystemInfo } from "../../types";
+import type { useUpdater } from "../../hooks/useUpdater";
+import type { RequirementsState } from "../../hooks/useRequirements";
+import { LiquidPanel } from "../liquid-edges/LiquidPanel";
+import { isNative, uninstallApplication } from "../../lib/tauri";
+import { RequirementsPanel } from "./RequirementsPanel";
+import { useStaggerIn } from "../motion/useStaggerIn";
+import { Doodle, Person } from "../../figures/Figure";
+import { useMotion, type MotionLevel } from "../../motion/MotionProvider";
+import { CompleteCheck, useKeyedOneShot } from "../../motion/useCompletion";
+
+type Updater = ReturnType<typeof useUpdater>;
+
+export function SettingsView({ system, onRescan, updater, requirements }: { system: SystemInfo | null; onRescan: () => void; updater: Updater; requirements: RequirementsState }) {
+  const motion = useMotion();
+  const motionLevels: { id: MotionLevel; label: string }[] = [
+    { id: "full", label: "Full" },
+    { id: "calm", label: "Calm" },
+    { id: "off", label: "Off" },
+  ];
+  const [uninstalling, setUninstalling] = useState(false);
+  const [uninstallError, setUninstallError] = useState<string | null>(null);
+  const windowsApp = isNative && (system?.os === "Windows" || /Win/i.test(navigator.platform));
+  const uninstallBusy = uninstalling || requirements.installing !== null || requirements.installingAll || updater.status === "downloading";
+  const handleUninstall = async () => {
+    if (uninstallBusy) return;
+    setUninstalling(true);
+    setUninstallError(null);
+    try { await uninstallApplication(); }
+    catch (cause) { setUninstallError(cause instanceof Error ? cause.message : String(cause)); }
+    finally { setUninstalling(false); }
+  };
+  const [showAll, setShowAll] = useState(false);
+  const managers = system?.packageManagers ?? [];
+  const visible = showAll ? managers : managers.filter((manager) => manager.available);
+  const available = managers.filter((manager) => manager.available).length;
+  const managerGridRef = useRef<HTMLDivElement>(null);
+  useStaggerIn(managerGridRef, "[data-list-item]", {
+    deps: [managers.length, showAll],
+    y: 6,
+    scale: 1,
+    duration: 0.35,
+    stagger: 0.03,
+  });
+  const { status, update, version, percent, error } = updater;
+  const updateReady = useKeyedOneShot(status === "available" ? update?.version ?? "available" : null);
+  const updateDownloaded = useKeyedOneShot(status === "ready" ? "ready" : null);
+  const updatePhase =
+    status === "error" ? "error" : status === "checking" || status === "downloading" ? "busy" : status === "ready" || status === "current" ? "done" : "idle";
+
+  return (
+    <div className="view-stack settings-view settings-redesign">
+      <header className="settings-heading">
+        <div>
+          <span className="section-kicker">Preferences and diagnostics</span>
+          <h2>Settings</h2>
+          <p>Keep your workspace current and see what this machine supports.</p>
+        </div>
+        <div className="heading-doodles" aria-hidden="true" data-amb="group">
+          <Person hat="bow" pose="wave" size={44} />
+          <Doodle kind="check" size={30} />
+          <span className={`settings-version-pill${updateReady ? " is-badge-pop" : ""}`}>v{version}</span>
+        </div>
+      </header>
+
+      <LiquidPanel className="settings-update-panel" accent="cyan">
+        <div className="settings-update-content" data-phase={updatePhase}>
+          <div className="settings-update-mark" data-amb="sway"><DownloadSimpleIcon size={21} weight="bold" /></div>
+          <div className="settings-update-copy">
+            <span className="section-kicker">Application updates</span>
+            <h3>
+              {status === "available" || status === "downloading" || status === "ready" ? `Version ${update?.version} is available` : status === "current" ? "You're up to date" : status === "unavailable" ? "Update feed unavailable" : "Keep DistroMigrator current"}
+              {(status === "current" || status === "ready") && <CompleteCheck on={status === "ready" ? updateDownloaded : updateReady} size={16} />}
+            </h3>
+            <p>{status === "downloading" ? "Downloading and verifying the signed update…" : status === "ready" ? "The update is verified and ready to install." : status === "available" ? "A signed update is ready from GitHub Releases." : status === "checking" ? "Checking GitHub Releases…" : status === "unavailable" ? "Check that a published GitHub release includes a valid latest.json file, then try again." : "Get the latest improvements and fixes from GitHub Releases."}</p>
+            {update?.notes && (status === "available" || status === "ready") && <p className="settings-release-notes">{update.notes}</p>}
+          </div>
+          <div className="settings-update-action">
+            {status === "available" && <button className="button button-primary" onClick={() => void updater.download()}><ArrowDownIcon size={15} weight="bold" /> Download update</button>}
+            {status === "downloading" && <strong className="update-percent">{percent === null ? "Downloading…" : `${percent}%`}</strong>}
+            {status === "ready" && <button className="button button-primary" onClick={() => void updater.restart()}><ArrowClockwiseIcon size={15} weight="bold" /> Restart now</button>}
+            {(status === "idle" || status === "current" || status === "unavailable" || status === "error") && <button className={`button button-quiet${status === "error" ? " is-retry-pulse" : ""}`} onClick={() => void updater.check()}><ArrowClockwiseIcon size={15} weight="bold" /> Check for updates</button>}
+            {status === "checking" && <span className="update-checking"><span /> Checking</span>}
+          </div>
+        </div>
+        {status === "downloading" && <div className="settings-update-progress" role="progressbar" aria-valuenow={percent ?? undefined} aria-valuemin={0} aria-valuemax={100} aria-label="Update download progress" data-phase={updatePhase}><span style={{ width: `${percent ?? 30}%` }} className={`${percent === null ? "is-indeterminate" : ""}${percent === 100 ? " is-finished" : ""}`} /></div>}
+        {error && <p className="settings-update-error" data-phase={updatePhase} role="alert">{error}</p>}
+      </LiquidPanel>
+
+      <LiquidPanel className="settings-motion-panel" accent="violet">
+        <div className="settings-section-top">
+          <div>
+            <span className="section-kicker">Motion</span>
+            <h3>Animation level <span>{motion.level}</span></h3>
+            <p>Full adds large idle loops and hover moves. Calm slows them down. Off stops all motion.</p>
+            {motion.systemReduced && <p className="motion-level-note">Your system asks for reduced motion, so animations stay off.</p>}
+          </div>
+          <div className="settings-motion-switch" role="group" aria-label="Animation level">
+            {motionLevels.map((item) => (
+              <button
+                key={item.id}
+                className={motion.level === item.id ? "is-active" : ""}
+                onClick={() => motion.setLevel(item.id)}
+                aria-pressed={motion.level === item.id}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </LiquidPanel>
+
+      <RequirementsPanel requirements={requirements} />
+
+      <LiquidPanel className="settings-manager-panel" accent="mint">
+        <div className="settings-section-top">
+          <div><span className="section-kicker">This machine</span><h3>Package managers <span>{available} available</span></h3></div>
+          <button className="button button-quiet" onClick={onRescan}><ArrowClockwiseIcon size={14} weight="bold" className={!managers.length ? "is-spinning" : ""} /> Rescan</button>
+        </div>
+        <div className="settings-manager-grid" ref={managerGridRef}>
+          {visible.map((manager) => <div className="settings-manager-tile" key={manager.id} data-list-item>
+            <span className={`settings-manager-status ${manager.available ? "is-available" : ""}`}><CheckCircleIcon size={16} weight={manager.available ? "fill" : "regular"} /></span>
+            <div><strong>{manager.name}</strong><small>{manager.scope}</small></div>
+            <span className="settings-manager-version">{manager.version || (manager.available ? "available" : "not installed")}</span>
+          </div>)}
+          {!visible.length && <p className="settings-no-managers">No package managers detected. Try a rescan.<span className="motion-pulse-dots" aria-hidden="true">···</span></p>}
+        </div>
+        <button className="settings-show-all" onClick={() => setShowAll(!showAll)}>{showAll ? "Show available only" : `Show all ${managers.length} supported managers`}</button>
+      </LiquidPanel>
+
+      {windowsApp && (
+        <LiquidPanel className="settings-uninstall-panel" accent="cyan">
+          <div className="settings-section-top">
+            <div>
+              <span className="section-kicker">Remove application</span>
+              <h3>Uninstall DistroMigrator</h3>
+              <p>Close this app and open the Windows uninstaller. Your exported backups and migrated applications stay on your computer.</p>
+            </div>
+            <button className="button button-quiet settings-uninstall-button" onClick={() => void handleUninstall()} disabled={uninstallBusy}>
+              <TrashIcon size={15} weight="bold" /> {uninstalling ? "Opening uninstaller…" : "Uninstall DistroMigrator"}
+            </button>
+          </div>
+          {uninstallError && <p className="settings-uninstall-error" role="alert">{uninstallError}</p>}
+        </LiquidPanel>
+      )}
+
+      <div className="settings-info-grid">
+        <LiquidPanel className="settings-info-panel" accent="cyan"><div>
+          <span className="settings-info-icon" data-amb="sway"><FileMdIcon size={17} /></span>
+          <h3>Portable backup</h3>
+          <p>Readable Markdown with versioned metadata and selected configuration files.</p>
+          <span>schema v1 · utf-8</span>
+        </div></LiquidPanel>
+        <LiquidPanel className="settings-info-panel" accent="mint"><div>
+          <span className="settings-info-icon" data-amb="sway"><ShieldCheckIcon size={17} /></span>
+          <h3>Review before install</h3>
+          <p>Scans are read-only. Package installation shows a preview before changing the host.</p>
+          <span>local processing</span>
+        </div></LiquidPanel>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,27 @@
+# Local tooling and credentials
+.agents/
+.aws/
+.codex/
+.git-data/
+.git-env.sh
+.env
+.env.*
+
+# Dependencies and generated builds
+node_modules/
+dist/
+dist-single/
+src-tauri/target/
+src-tauri/gen/
+distromigrator-preview.html
+
+# Local archives and snapshots
+DistroMigrator_sendbylane_1.zip
+versions/
+ucstgo-library-storage/
+
+# Editor and operating-system files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

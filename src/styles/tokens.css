@@ -1,0 +1,235 @@
+/*
+  DistroMigrator design tokens.
+  One restrained palette: porcelain light surfaces, deep graphite dark surfaces,
+  and a single cobalt-iris accent. No mixed-hue gradients, no heavy black borders.
+*/
+
+:root {
+  color-scheme: light;
+
+  --font-ui: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-data: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: "Londrina Solid", "Inter Variable", "Arial Black", sans-serif;
+  --font-scale: 1.1;
+
+  /* canvas: porcelain and ivory */
+  --page: #f5f4f0;
+  --paper: #eeece7;
+  --card: #fdfcfa;
+  --card-hover: #ffffff;
+  --surface-muted: #efede8;
+  --surface-raised: #ffffff;
+
+  /* ink: graphite on porcelain */
+  --ink: #111216;
+  --on-ink: #fafafa;
+  --body: #444750;
+  --muted: #5f636e;
+
+  /* lines: quiet hairlines with one stronger border step */
+  --hairline: #e9e7e2;
+  --line: #e3e1db;
+  --line-strong: #c8c5be;
+
+  /* accent: one refined cobalt-iris hue */
+  --accent: #3a4fd6;
+  --accent-strong: #2b3fbf;
+  --accent-2: #5b6ce4;
+  --accent-soft: #e9ecfb;
+  --on-accent: #ffffff;
+  --ok: #227a4c;
+  --warn: #b42318;
+  --tag: #ebe9e3;
+
+  /* tonal gradients in the same accent family only */
+  --grad-1: #2b3fbf;
+  --grad-2: #3a4fd6;
+  --grad-3: #5b6ce4;
+  --grad-text: linear-gradient(96deg, var(--grad-1), var(--grad-2) 55%, var(--grad-3));
+  --grad-accent: linear-gradient(100deg, var(--grad-1), var(--grad-2) 55%, var(--grad-3));
+  --grad-control: linear-gradient(100deg, #2639ad, #3a4fd6 55%, #5b6ce4);
+  --grad-edge: linear-gradient(90deg, transparent, var(--grad-1) 18%, var(--grad-2) 52%, var(--grad-3) 82%, transparent);
+  --grad-rule: linear-gradient(90deg, var(--grad-1), var(--grad-2) 50%, var(--grad-3));
+  --grad-soft: linear-gradient(135deg, color-mix(in srgb, var(--grad-1) 12%, transparent), color-mix(in srgb, var(--grad-3) 9%, transparent) 62%, transparent 88%);
+  --grad-wash: radial-gradient(90% 80% at 0% 0%, color-mix(in srgb, var(--grad-2) 8%, transparent), transparent 62%), radial-gradient(80% 70% at 100% 100%, color-mix(in srgb, var(--grad-3) 7%, transparent), transparent 60%);
+  --sheen: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.6), transparent);
+
+  /* dark panels inside the app (code, commands) */
+  --panel: #12131a;
+  --panel-2: #191b24;
+  --panel-line: #2c3040;
+  --panel-text: #f1f2f6;
+  --panel-muted: #b3b8c8;
+
+  /* figures: outline only, so the ink strokes read on any surface */
+  --figure-fill: transparent;
+  --figure-tint-paper: transparent;
+  --figure-tint-ink: transparent;
+  --figure-tint-smudge: color-mix(in srgb, var(--muted) 30%, transparent);
+  --figure-tint-accent: color-mix(in srgb, var(--accent) 14%, transparent);
+  --smudge: #b8b6b0;
+
+  /* texture: one low-contrast dot grid, no grain */
+  --grid-dot: rgb(17 18 22 / 0.08);
+
+  /* shape */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 20px;
+  --r-pill: 999px;
+
+  /* depth: restrained layered shadows */
+  --shadow-soft: 0 1px 2px rgb(17 18 22 / 0.05), 0 2px 8px -4px rgb(17 18 22 / 0.08);
+  --shadow-card: 0 1px 2px rgb(17 18 22 / 0.04), 0 8px 24px -14px rgb(17 18 22 / 0.18);
+  --shadow-card-sm: 0 1px 2px rgb(17 18 22 / 0.05), 0 3px 10px -8px rgb(17 18 22 / 0.16);
+  --shadow-lift: 0 2px 4px rgb(17 18 22 / 0.05), 0 16px 36px -20px rgb(17 18 22 / 0.3);
+
+  /* navigation state: accent-filled active pill, quiet tinted hover */
+  --nav-active-bg: var(--accent);
+  --nav-active-fg: var(--on-accent);
+  --nav-active-border: var(--accent-strong);
+  --nav-active-icon-bg: rgb(255 255 255 / 0.16);
+  --nav-active-shadow: 0 1px 2px rgb(43 63 191 / 0.25), 0 8px 18px -10px rgb(58 79 214 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.18);
+  --nav-hover-bg: color-mix(in srgb, var(--accent) 7%, var(--card));
+  --focus-ring: var(--accent);
+
+  /* motion */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --fast: 120ms;
+  --base: 240ms;
+  --motion-scale: 1;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* canvas: deep graphite */
+  --page: #0a0b0e;
+  --paper: #0e0f13;
+  --card: #14151a;
+  --card-hover: #1a1c22;
+  --surface-muted: #101116;
+  --surface-raised: #1c1e25;
+
+  --ink: #f2f3f5;
+  --on-ink: #0a0b0e;
+  --body: #b9bcc6;
+  --muted: #8e93a2;
+
+  --hairline: #1f2128;
+  --line: #25272f;
+  --line-strong: #343741;
+
+  /* accent: lighter iris for dark surfaces, dark text on fill */
+  --accent: #8f9bff;
+  --accent-strong: #b6bfff;
+  --accent-2: #6f7df0;
+  --accent-soft: #1c2144;
+  --on-accent: #0b0d16;
+  --ok: #5ccf9a;
+  --warn: #ff8b80;
+  --tag: #1b1d25;
+
+  /* tonal gradients in the same accent family only */
+  --grad-1: #b6bfff;
+  --grad-2: #8f9bff;
+  --grad-3: #6f7df0;
+  --grad-text: linear-gradient(96deg, var(--grad-1), var(--grad-2) 55%, var(--grad-3));
+  --grad-accent: linear-gradient(100deg, var(--grad-1), var(--grad-2) 55%, var(--grad-3));
+  --grad-control: linear-gradient(100deg, #9aa5ff, #8f9bff 55%, #7280f2);
+  --grad-edge: linear-gradient(90deg, transparent, var(--grad-1) 18%, var(--grad-2) 52%, var(--grad-3) 82%, transparent);
+  --grad-rule: linear-gradient(90deg, var(--grad-1), var(--grad-2) 50%, var(--grad-3));
+  --grad-soft: linear-gradient(135deg, color-mix(in srgb, var(--grad-1) 16%, transparent), color-mix(in srgb, var(--grad-3) 12%, transparent) 62%, transparent 88%);
+  --grad-wash: radial-gradient(90% 80% at 0% 0%, color-mix(in srgb, var(--grad-2) 10%, transparent), transparent 62%), radial-gradient(80% 70% at 100% 100%, color-mix(in srgb, var(--grad-3) 8%, transparent), transparent 60%);
+  --sheen: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.16), transparent);
+
+  --panel: #08090d;
+  --panel-2: #0e1016;
+  --panel-line: #282b38;
+  --panel-text: #f3f4f8;
+  --panel-muted: #adb2c4;
+
+  --figure-fill: transparent;
+  --figure-tint-paper: transparent;
+  --figure-tint-ink: transparent;
+  --figure-tint-smudge: color-mix(in srgb, var(--muted) 38%, transparent);
+  --figure-tint-accent: color-mix(in srgb, var(--accent) 22%, transparent);
+  --smudge: #6a6e7a;
+
+  --grid-dot: rgb(242 243 245 / 0.06);
+
+  --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.5), 0 8px 24px -14px rgb(0 0 0 / 0.75);
+  --shadow-card-sm: 0 2px 8px -6px rgb(0 0 0 / 0.6);
+  --shadow-lift: 0 2px 6px rgb(0 0 0 / 0.5), 0 16px 38px -20px rgb(0 0 0 / 0.8);
+
+  /* navigation state: lighter iris pill with dark text */
+  --nav-active-bg: var(--accent);
+  --nav-active-fg: var(--on-accent);
+  --nav-active-border: #aab4ff;
+  --nav-active-icon-bg: rgb(11 13 22 / 0.12);
+  --nav-active-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 20px -10px rgb(143 155 255 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.35);
+  --nav-hover-bg: color-mix(in srgb, var(--accent) 14%, var(--card));
+  --focus-ring: #b6bfff;
+}
+
+/* Stronger separation for readers who ask for more contrast. */
+@media (prefers-contrast: more) {
+  :root {
+    --body: #2d3038;
+    --muted: #3c404a;
+    --hairline: #b5b2ab;
+    --line: #8c8982;
+    --line-strong: #56544f;
+    --accent: #2b3cb8;
+    --accent-strong: #1f2d94;
+    --accent-2: #3a4fd6;
+    --accent-soft: #dfe4fb;
+    --grad-2: #2b3cb8;
+    --grad-3: #3a4fd6;
+    --grid-dot: rgb(17 18 22 / 0.16);
+    --panel-muted: #d3d7e4;
+    --nav-hover-bg: #e4e8fa;
+    --nav-active-bg: var(--accent);
+    --nav-active-fg: #ffffff;
+    --nav-active-border: var(--accent-strong);
+    --nav-active-icon-bg: rgb(255 255 255 / 0.22);
+    --nav-active-shadow: 0 1px 2px rgb(31 45 148 / 0.35), 0 8px 18px -10px rgb(43 60 184 / 0.6), inset 0 1px 0 rgb(255 255 255 / 0.22);
+    --focus-ring: #1f2d94;
+  }
+
+  :root[data-theme="dark"] {
+    --body: #e2e4ea;
+    --muted: #c2c6d2;
+    --hairline: #4a4f5d;
+    --line: #5b6070;
+    --line-strong: #8b909f;
+    --accent: #aeb8ff;
+    --accent-strong: #d3d9ff;
+    --accent-2: #8f9bff;
+    --accent-soft: #252a48;
+    --on-accent: #07080d;
+    --grad-2: #aeb8ff;
+    --grad-3: #8f9bff;
+    --grid-dot: rgb(242 243 245 / 0.14);
+    --panel-muted: #d5d9e6;
+    --nav-hover-bg: #262b49;
+    --nav-active-bg: var(--accent);
+    --nav-active-fg: #08090f;
+    --nav-active-border: #d3d9ff;
+    --nav-active-icon-bg: rgb(8 9 15 / 0.18);
+    --nav-active-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 8px 20px -10px rgb(174 184 255 / 0.6), inset 0 1px 0 rgb(255 255 255 / 0.4);
+    --focus-ring: #d3d9ff;
+  }
+}
+
+/* Pause motion while the theme crossfade runs, so the swap stays cheap. */
+:root[data-theme-switching] *,
+:root[data-theme-switching] *::before,
+:root[data-theme-switching] *::after {
+  animation-play-state: paused !important;
+  transition-duration: 0ms !important;
+}

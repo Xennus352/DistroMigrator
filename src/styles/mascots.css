@@ -1,0 +1,346 @@
+/* ===== PIXEL MASCOTS =====
+   Original 16 x 16 critters with crisp integer pixels and a 1-cell ink outline.
+   Palette roles resolve from app tokens so light and dark themes both work. */
+
+.pixel-animal {
+  position: relative;
+
+  display: block;
+  flex: 0 0 auto;
+  overflow: visible;
+  pointer-events: none;
+  user-select: none;
+}
+
+.pixel-actor,
+.pixel-body,
+.pixel-pose {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.pixel-pose {
+  position: absolute;
+  inset: 0;
+}
+
+.pixel-sprite {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: auto;
+  max-width: none;
+  height: 100%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  user-select: none;
+  filter: drop-shadow(0 2px 2px rgb(17 18 22 / 0.16));
+}
+
+.pixel-animal[data-raster="true"] .pixel-sprite {
+  image-rendering: pixelated;
+}
+
+/* The Clawd SVGs keep a generous 45-unit viewBox around a 15-unit body. */
+.pixel-animal[data-clawd="true"] .pixel-sprite {
+  transform: translateX(-50%) scale(1.04);
+  transform-origin: 50% 82%;
+}
+
+.pixel-animal[data-variant="cat"] {
+  --px-body: color-mix(in srgb, var(--accent) 28%, var(--card));
+  --px-light: var(--card);
+  --px-accent: color-mix(in srgb, var(--accent) 72%, var(--card));
+}
+
+.pixel-animal[data-variant="fox"] {
+  --px-body: color-mix(in srgb, var(--grad-3) 64%, var(--card));
+  --px-light: var(--card);
+  --px-accent: var(--grad-3);
+  --px-cheek: color-mix(in srgb, var(--grad-3) 48%, var(--card));
+}
+
+.pixel-animal[data-variant="penguin"] {
+  --px-body: color-mix(in srgb, var(--accent) 44%, var(--ink));
+  --px-light: var(--page);
+  --px-accent: color-mix(in srgb, var(--grad-3) 74%, var(--card));
+  --px-cheek: color-mix(in srgb, var(--accent) 32%, var(--page));
+}
+
+.pixel-animal[data-variant="bunny"] {
+  --px-body: color-mix(in srgb, var(--grad-3) 20%, var(--card));
+  --px-light: var(--page);
+  --px-accent: color-mix(in srgb, var(--grad-3) 72%, var(--card));
+}
+
+.pixel-animal[data-variant="frog"] {
+  --px-body: color-mix(in srgb, var(--ok) 54%, var(--card));
+  --px-light: color-mix(in srgb, var(--ok) 18%, var(--page));
+  --px-accent: var(--ok);
+}
+
+.pixel-animal[data-variant="bear"] {
+  --px-body: color-mix(in srgb, var(--grad-3) 46%, var(--card));
+  --px-light: var(--page);
+  --px-accent: color-mix(in srgb, var(--grad-3) 68%, var(--ink));
+}
+
+.pixel-animal[data-variant="bat"] {
+  --px-body: color-mix(in srgb, var(--ink) 20%, var(--paper));
+  --px-light: color-mix(in srgb, var(--card) 72%, var(--accent) 12%);
+  --px-accent: var(--accent);
+}
+
+.pixel-animal[data-variant="duck"] {
+  --px-body: color-mix(in srgb, var(--grad-3) 70%, var(--card));
+  --px-light: var(--card);
+  --px-accent: color-mix(in srgb, var(--grad-3) 82%, var(--ink));
+}
+
+.pixel-animal[data-tint="ink"] {
+  --px-body: color-mix(in srgb, var(--ink) 22%, var(--card));
+}
+
+.pixel-animal[data-tint="smudge"] {
+  --px-body: color-mix(in srgb, var(--smudge) 52%, var(--card));
+}
+
+.pixel-animal[data-tint="accent"] {
+  --px-body: color-mix(in srgb, var(--accent) 48%, var(--card));
+}
+
+/* ===== FIGURE HOST =====
+   Keep Person's footprint, but let PixelMascot sit in normal flow instead of
+   the old absolutely positioned stickman art. */
+
+.figure-person.pixel-person {
+  position: relative;
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  flex: 0 0 auto;
+  line-height: 0;
+  vertical-align: middle;
+  color: var(--ink);
+}
+
+.figure-person.pixel-person .figure-art,
+.pixel-person .pixel-animal {
+  position: static;
+  inset: auto;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.figure-person.pixel-person .figure-shadow {
+  pointer-events: none;
+}
+
+/* Older sketch filters must not blur the pixel edges. */
+.pixel-animal.figure-art,
+.mig-hero .mig-boil .pixel-animal.figure-art,
+.mig-hero .mig-waddle .pixel-animal.figure-art {
+  animation: none !important;
+  filter: none !important;
+}
+
+/* ===== CHROME MASCOTS ===== */
+
+.mascot-runner,
+.mascot-peeker,
+.mascot-doodle-runner,
+.sidebar-hanger {
+  pointer-events: none;
+}
+
+.sidebar-hanger-swing {
+  display: inline-flex;
+  align-items: flex-start;
+  justify-content: center;
+  transform-origin: 50% 0;
+}
+
+.mascot-runner .pixel-animal,
+.mascot-peeker .pixel-animal,
+.sidebar-hanger .pixel-animal {
+  pointer-events: none;
+}
+
+/* ===== PIXEL MOTION =====
+   Only transform and opacity animate; delays come from the --px-delay hook. */
+
+.pixel-actor,
+.pixel-body,
+.pixel-tail,
+.pixel-eye,
+.pixel-pose {
+  transform-box: fill-box;
+}
+
+.pixel-actor {
+  transform-origin: 50% 100%;
+}
+
+.pixel-body {
+  transform-origin: 50% 100%;
+  animation: pixel-bob calc(3.8s * var(--motion-scale, 1)) ease-in-out infinite;
+  animation-delay: var(--px-delay, 0s);
+}
+
+.pixel-tail {
+  transform-origin: 0% 85%;
+  animation: pixel-tail calc(4.4s * var(--motion-scale, 1)) ease-in-out infinite;
+  animation-delay: calc(var(--px-delay, 0s) + 0.4s);
+}
+
+.pixel-eye {
+  transform-origin: 50% 50%;
+  animation: pixel-blink calc(4.8s * var(--motion-scale, 1)) steps(1, end) infinite;
+  animation-delay: calc(var(--px-delay, 0s) + 1.1s);
+}
+
+.pixel-animal[data-variant="bat"] .pixel-actor {
+  transform-origin: 50% 0%;
+}
+
+.pixel-animal[data-variant="bat"] .pixel-body {
+  animation: none;
+}
+
+.pixel-animal[data-pose="lean"] .pixel-actor {
+  animation: pixel-lean calc(5.2s * var(--motion-scale, 1)) ease-in-out infinite;
+  animation-delay: var(--px-delay, 0s);
+}
+
+.pixel-animal[data-pose="cheer"] .pixel-actor {
+  animation: pixel-hop calc(2.8s * var(--motion-scale, 1)) ease-in-out infinite;
+  animation-delay: var(--px-delay, 0s);
+}
+
+.pixel-animal[data-pose="cheer"] .pixel-body {
+  animation: none;
+}
+
+.pixel-animal[data-pose="wave"] .pixel-pose,
+.pixel-animal[data-pose="cheer"] .pixel-pose {
+  transform-origin: 0% 100%;
+  animation: pixel-wave calc(3.4s * var(--motion-scale, 1)) ease-in-out infinite;
+  animation-delay: var(--px-delay, 0s);
+}
+
+.pixel-animal[data-pose="reach"] .pixel-pose,
+.pixel-animal[data-pose="lift"] .pixel-pose {
+  transform-origin: 0% 100%;
+  animation: pixel-reach calc(4.2s * var(--motion-scale, 1)) ease-in-out infinite;
+  animation-delay: var(--px-delay, 0s);
+}
+
+.pixel-animal[data-run="true"] .pixel-actor {
+  animation: pixel-trot calc(0.95s * var(--motion-scale, 1)) steps(2, end) infinite;
+  animation-delay: var(--px-delay, 0s);
+}
+
+.pixel-animal[data-run="true"] .pixel-body {
+  animation: none;
+}
+
+@keyframes pixel-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-0.5px); }
+}
+
+@keyframes pixel-tail {
+  0%, 100% { transform: rotate(-5deg); }
+  50% { transform: rotate(6deg); }
+}
+
+@keyframes pixel-blink {
+  0%, 90%, 100% { transform: scaleY(1); opacity: 1; }
+  92%, 96% { transform: scaleY(0.15); opacity: 0.55; }
+}
+
+@keyframes pixel-lean {
+  0%, 100% { transform: rotate(-2.5deg); }
+  50% { transform: rotate(2.5deg); }
+}
+
+@keyframes pixel-hop {
+  0%, 100% { transform: translateY(0) scaleY(1); }
+  35% { transform: translateY(-1px) scaleY(1.02); }
+  55% { transform: translateY(0) scaleY(0.98); }
+}
+
+@keyframes pixel-wave {
+  0%, 100% { transform: rotate(-6deg); }
+  50% { transform: rotate(10deg); }
+}
+
+@keyframes pixel-reach {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-0.5px); }
+}
+
+@keyframes pixel-trot {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-0.7px); }
+}
+
+/* ===== CALM / REDUCED / OFF / HIDDEN ===== */
+
+@media (prefers-reduced-motion: reduce) {
+  .pixel-actor,
+  .pixel-body,
+  .pixel-tail,
+  .pixel-eye,
+  .pixel-pose,
+  .mascot-runner,
+  .mascot-peeker,
+  .mascot-dash,
+  .sidebar-hanger-swing {
+    animation: none !important;
+  }
+
+  .pixel-actor,
+  .pixel-body,
+  .pixel-tail,
+  .pixel-eye,
+  .pixel-pose {
+    transform: none !important;
+  }
+}
+
+:root[data-motion="off"] .pixel-actor,
+:root[data-motion="off"] .pixel-body,
+:root[data-motion="off"] .pixel-tail,
+:root[data-motion="off"] .pixel-eye,
+:root[data-motion="off"] .pixel-pose,
+:root[data-motion="off"] .mascot-runner,
+:root[data-motion="off"] .mascot-peeker,
+:root[data-motion="off"] .mascot-dash,
+:root[data-motion="off"] .sidebar-hanger-swing {
+  animation: none !important;
+}
+
+:root[data-motion="off"] .pixel-actor,
+:root[data-motion="off"] .pixel-body,
+:root[data-motion="off"] .pixel-tail,
+:root[data-motion="off"] .pixel-eye,
+:root[data-motion="off"] .pixel-pose {
+  transform: none !important;
+}
+
+:root[data-app-hidden] .pixel-actor,
+:root[data-app-hidden] .pixel-body,
+:root[data-app-hidden] .pixel-tail,
+:root[data-app-hidden] .pixel-eye,
+:root[data-app-hidden] .pixel-pose,
+:root[data-app-hidden] .mascot-runner,
+:root[data-app-hidden] .mascot-peeker,
+:root[data-app-hidden] .mascot-dash,
+:root[data-app-hidden] .sidebar-hanger-swing {
+  animation-play-state: paused !important;
+}

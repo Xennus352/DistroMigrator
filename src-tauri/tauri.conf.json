@@ -1,0 +1,51 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "DistroMigrator",
+  "version": "0.1.0",
+  "identifier": "com.itlens.distromigrator",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "DistroMigrator",
+        "width": 1280,
+        "height": 840,
+        "minWidth": 880,
+        "minHeight": 620
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "createUpdaterArtifacts": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper",
+        "silent": true
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEIwNUI1MkU2NEJGMjUwRDkKUldUWlVQSkw1bEpic0xXN1FrcmwxcllCRzV6WmU0MWpCSzQzemc5Rkx0VkM0SGdDT2NjbDRwVTgK",
+      "requireSignedVersion": true,
+      "endpoints": ["https://github.com/Xennus352/DistroMigrator/releases/latest/download/latest.json"]
+    }
+  }
+}

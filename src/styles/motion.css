@@ -1,0 +1,1935 @@
+/*
+  DistroMigrator motion layer.
+  A small, viewport-gated idle set, short hover feedback, and progress sheen.
+  Every loop is transform/opacity based. Static gradients paint once.
+*/
+
+/* ===== TYPED CUSTOM PROPERTIES =====
+   Registered values interpolate without invalidating the whole subtree.
+   Unregistered values keep their per-rule fallbacks. */
+
+@property --amb-amp {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 2px;
+}
+
+@property --amb-dur {
+  syntax: "<time>";
+  inherits: true;
+  initial-value: 7s;
+}
+
+@property --amb-scale {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1.02;
+}
+
+@property --amb-ry {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 7deg;
+}
+
+/* ===== KEYFRAMES ===== */
+
+@keyframes toast-drop {
+  0% { transform: translateY(-14px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+
+@keyframes sheen {
+  from { translate: -120% 0; }
+  to { translate: 120% 0; }
+}
+
+@keyframes amb-hang {
+  0%, 100% { transform: rotate(-5deg); }
+  50% { transform: rotate(5deg); }
+}
+
+@keyframes radar-sweep {
+  from { rotate: 0deg; }
+  to { rotate: 360deg; }
+}
+
+@keyframes pulse-soft {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+@keyframes wipe-sweep {
+  0% { transform: scaleX(0); }
+  45% { transform: scaleX(1); }
+  100% { transform: scaleX(0); }
+}
+
+@keyframes veil-wipe {
+  0% { opacity: 0; transform: scale(1.04); }
+  35% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1); }
+}
+
+@keyframes splash-fade {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes amb-bob {
+  0%, 100% { translate: 0 0; rotate: 0deg; }
+  50% { translate: 0 calc(var(--amb-amp, 2px) * -1); rotate: var(--amb-tilt, 0.4deg); }
+}
+
+@keyframes amb-float {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 calc(var(--amb-amp, 3px) * -1); }
+}
+
+@keyframes amb-scale {
+  0%, 100% { scale: 1; }
+  50% { scale: var(--amb-scale, 1.02); }
+}
+
+@keyframes spin-slow {
+  from { rotate: 0deg; }
+  to { rotate: 360deg; }
+}
+
+/* A short lane keeps the painted area small. The fade hides the loop jump. */
+@keyframes mascot-run {
+  0% { translate: -30px 0; opacity: 0; }
+  6%, 94% { opacity: 0.5; }
+  100% { translate: 430px 0; opacity: 0; }
+}
+
+@keyframes mascot-peek {
+  0%, 100% { transform: perspective(620px) translate3d(0, 8px, 0) rotateY(0deg) rotateX(4deg); opacity: 0.35; }
+  50% { transform: perspective(620px) translate3d(-4px, -2px, 0) rotateY(-18deg) rotateX(-3deg); opacity: 0.7; }
+}
+
+@keyframes mascot-dash {
+  0%, 100% { translate: -8px 0; }
+  50% { translate: 8px 0; }
+}
+
+@keyframes companion-hop {
+  0%, 100% { translate: 0 0; rotate: 0deg; }
+  40% { translate: 0 -8px; rotate: -7deg; }
+  70% { translate: 0 0; rotate: 3deg; }
+}
+
+@keyframes amb-drift {
+  0%, 100% { translate: calc(var(--amb-amp, 2px) * -1) 0; }
+  50% { translate: var(--amb-amp, 2px) calc(var(--amb-amp, 2px) * -0.5); }
+}
+
+@keyframes amb-sway {
+  0%, 100% { rotate: calc(var(--amb-tilt, 2deg) * -1); }
+  50% { rotate: var(--amb-tilt, 2deg); }
+}
+
+@keyframes amb-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(var(--amb-scale, 1.035)); }
+}
+
+@keyframes amb-slide {
+  0%, 100% { translate: calc(var(--amb-amp, 2px) * -1) 0; }
+  50% { translate: var(--amb-amp, 2px) 0; }
+}
+
+@keyframes amb-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+@keyframes bar-breathe {
+  0%, 100% { scale: 1 1; }
+  50% { scale: 1 1.12; }
+}
+
+@keyframes amb-tilt {
+  0%, 100% { translate: 0 0; rotate: calc(var(--amb-tilt, 1.4deg) * -1); }
+  50% { translate: 0 -2px; rotate: var(--amb-tilt, 1.4deg); }
+}
+
+@keyframes amb-wobble {
+  0%, 100% { transform: rotate(calc(var(--amb-tilt, 3deg) * -1)); }
+  35% { transform: translateY(-1px) rotate(var(--amb-tilt, 3deg)); }
+  70% { transform: rotate(calc(var(--amb-tilt, 3deg) * 0.35)); }
+}
+
+@keyframes amb-number {
+  0%, 100% { scale: 1; }
+  50% { scale: var(--amb-scale, 1.02); }
+}
+
+/* ===== LAYOUT GUARDS ===== */
+
+.app-content-shell { overflow: clip; }
+.app-sidebar-wrap { overflow: clip; }
+.app-content-scroll { max-width: 100%; overflow-x: clip; }
+.view-frame,
+.view-stack { min-width: 0; max-width: 100%; }
+
+/* The view entrance is one GSAP tween, not a second CSS loop. */
+.view-frame { animation: none; }
+
+/* Isolate layout work in each view. This does not clip its children. */
+.view-stack { contain: layout style; }
+.package-table { contain: layout paint; }
+
+/* Below-fold, non-interactive blocks can skip rendering until they are near. */
+.scan-side-stack,
+.restore-summary,
+.settings-info-grid {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 200px;
+}
+
+/* ===== CONTROLLED IDLE MOTION ===== */
+
+[data-amb].is-live {
+  animation-duration: calc(var(--amb-dur, 7s) * var(--motion-scale, 1));
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+[data-amb="breathe"].is-live { animation-name: amb-breathe; }
+[data-amb="drift"].is-live { animation-name: amb-drift; }
+[data-amb="sway"].is-live { animation-name: amb-sway; }
+[data-amb="slide"].is-live { animation-name: amb-slide; }
+[data-amb="pulse"].is-live { animation-name: amb-pulse; }
+
+.brand-logo[data-amb="breathe"] { --amb-dur: 5.6s; --amb-scale: 1.04; }
+.sidebar-system-card[data-amb="drift"] { --amb-dur: 8.5s; --amb-amp: 2px; }
+.statusbar-dot[data-amb="pulse"] { --amb-dur: 2.4s; }
+.system-hero-figure[data-amb="breathe"] { --amb-dur: 6s; --amb-scale: 1.045; }
+.system-emblem[data-amb="sway"] { --amb-dur: 7.5s; --amb-tilt: 3deg; }
+.manager-row[data-amb="slide"] { --amb-dur: 8s; --amb-amp: 2px; }
+.settings-update-mark[data-amb="sway"] { --amb-dur: 6s; --amb-tilt: 4deg; }
+.settings-info-icon[data-amb="sway"] { --amb-dur: 6.5s; --amb-tilt: 5deg; }
+
+.heading-doodles[data-amb].is-live > * {
+  --amb-dur: 6s;
+  --amb-amp: 3px;
+  --amb-tilt: 0.6deg;
+  animation: amb-bob calc(var(--amb-dur) * var(--motion-scale, 1)) ease-in-out infinite;
+}
+.heading-doodles[data-amb].is-live > *:nth-child(2) { --amb-dur: 7.2s; animation-delay: -1.8s; }
+.heading-doodles[data-amb].is-live > *:nth-child(3) { --amb-dur: 5.4s; animation-delay: -3.1s; }
+.heading-doodles[data-amb].is-live > .heading-doodles-arrow { animation-name: amb-slide; --amb-amp: 4px; }
+
+.system-stat-strip[data-amb].is-live .system-stat {
+  --amb-dur: 7.5s;
+  --amb-amp: 2px;
+  --amb-tilt: 0.35deg;
+  animation: amb-bob calc(var(--amb-dur) * var(--motion-scale, 1)) ease-in-out infinite;
+}
+.system-stat-strip[data-amb].is-live .system-stat:nth-child(2) { --amb-dur: 8.7s; animation-delay: -1.3s; }
+.system-stat-strip[data-amb].is-live .system-stat:nth-child(3) { --amb-dur: 6.4s; animation-delay: -2.6s; }
+.system-stat-strip[data-amb].is-live .system-stat:nth-child(4) { --amb-dur: 9.4s; animation-delay: -0.7s; }
+
+/* ===== RESTORED LIVELY SET (ABOUT 70% OF THE OLD RULES) ===== */
+
+/* Shell chrome. The sections are gated by the ambient observer. */
+.app-sidebar.is-live .brand-block {
+  --amb-tilt: 1.1deg;
+  animation: amb-sway calc(7.4s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.app-sidebar.is-live .sidebar-nav button {
+  --amb-amp: 1.6px;
+  --amb-tilt: 0.25deg;
+  animation: amb-bob calc(6.8s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.app-sidebar.is-live .sidebar-nav button:nth-child(2) { animation-delay: -1.4s; }
+.app-sidebar.is-live .sidebar-nav button:nth-child(3) { animation-delay: -2.8s; }
+.app-sidebar.is-live .sidebar-nav button:nth-child(4) { animation-delay: -4.2s; }
+
+.app-sidebar.is-live .nav-update-dot {
+  animation: amb-pulse calc(1.8s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.app-topbar.is-live .topbar-status i {
+  animation: amb-pulse calc(2.1s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.app-topbar.is-live .theme-switch {
+  --amb-scale: 1.02;
+  animation: amb-scale calc(5.4s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.app-topbar.is-live .icon-button svg:not(.is-spinning) {
+  --amb-tilt: 4deg;
+  animation: amb-sway calc(5.8s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.app-statusbar.is-live .statusbar-item {
+  --amb-amp: 1px;
+  animation: amb-bob calc(6.2s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.app-statusbar.is-live .statusbar-item:nth-child(2) { animation-delay: -1.8s; }
+.app-statusbar.is-live .statusbar-item:nth-child(3) { animation-delay: -3.2s; }
+
+/* Headings and the strips around them. */
+.view-heading.is-live,
+.overview-intro.is-live,
+.settings-heading.is-live {
+  --amb-amp: 3px;
+  animation: amb-float calc(9s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .stat-strip > div,
+.is-live .restore-summary > div {
+  --amb-amp: 1.5px;
+  animation: amb-bob calc(7.6s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .stat-strip > div:nth-child(2),
+.is-live .restore-summary > div:nth-child(2) { animation-delay: -1.9s; }
+.is-live .stat-strip > div:nth-child(3),
+.is-live .restore-summary > div:nth-child(3) { animation-delay: -3.4s; }
+
+.is-live .system-stat-icon svg {
+  --amb-tilt: 4deg;
+  animation: amb-sway calc(6.5s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .system-stat-meter > span {
+  transform-origin: 50% 100%;
+  animation: bar-breathe calc(5.4s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .system-proof {
+  --amb-amp: 2px;
+  animation: amb-float calc(8.2s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .system-proof:nth-child(2) { animation-delay: -2.4s; }
+.is-live .system-proof:nth-child(3) { animation-delay: -4.6s; }
+
+/* Pills and count badges stay still. Hover feedback is a transition only. */
+.is-live .detected-count { animation: none; }
+
+.is-live .button-primary {
+  --amb-scale: 1.012;
+  animation: amb-scale calc(6.4s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .manager-dot,
+.is-live .system-live-dot {
+  animation: amb-pulse calc(2.4s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .empty-inline {
+  --amb-amp: 2px;
+  animation: amb-slide calc(6.8s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .empty-inline-scan svg {
+  animation: spin-slow calc(14s * var(--motion-scale, 1)) linear infinite;
+}
+
+.is-live .motion-pulse-dots {
+  animation: amb-pulse calc(2.8s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .figure-person {
+  --amb-tilt: 0.7deg;
+  transform-origin: 50% 100%;
+  animation: amb-sway calc(7.8s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .figure-doodle {
+  --amb-amp: 2px;
+  animation: amb-bob calc(6.6s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .figure-bubble {
+  --amb-amp: 2.5px;
+  animation: amb-float calc(7.2s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+/* Scan cards. */
+.is-live .scan-action-icon {
+  --amb-tilt: 3deg;
+  animation: amb-sway calc(6.4s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .scan-action-icon svg {
+  --amb-scale: 1.05;
+  animation: amb-breathe calc(5.6s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .scan-buttons {
+  --amb-amp: 1.5px;
+  animation: amb-slide calc(7.2s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+/* Import and restore. */
+.is-live .import-pipeline-figure {
+  --amb-scale: 1.012;
+  animation: amb-breathe calc(8s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .file-sheet {
+  --amb-amp: 3px;
+  animation: amb-float calc(6.2s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .terminal-sheet {
+  --amb-amp: 3px;
+  animation: amb-float calc(6.8s * var(--motion-scale, 1)) ease-in-out infinite;
+  animation-delay: -1.4s;
+}
+
+.is-live .import-flow {
+  --amb-amp: 3px;
+  animation: amb-slide calc(4.8s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .restore-config-note {
+  --amb-amp: 1.5px;
+  animation: amb-slide calc(7.4s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .restore-group {
+  --amb-amp: 1.5px;
+  animation: amb-bob calc(7s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .restore-group:nth-child(2) { animation-delay: -2.1s; }
+.is-live .restore-group:nth-child(3) { animation-delay: -4.2s; }
+
+.is-live .restore-group-heading {
+  --amb-amp: 2px;
+  animation: amb-slide calc(6.6s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .command-line {
+  --amb-amp: 1.5px;
+  animation: amb-slide calc(7.8s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .command-note {
+  animation: amb-pulse calc(5.6s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+/* Settings. */
+.is-live .settings-version-pill {
+  --amb-tilt: 1.2deg;
+  animation: amb-sway calc(6s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .settings-update-mark svg {
+  --amb-amp: 2px;
+  animation: amb-bob calc(5.8s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .settings-update-progress span {
+  transform-origin: left center;
+  --amb-scale: 1.01;
+  animation: amb-scale calc(4.6s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+/* Island and splash. */
+.dynamic-island.is-live .dynamic-island-figure .figure-person {
+  --amb-amp: 1.5px;
+  animation: amb-bob calc(4.2s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.dynamic-island.is-live .dynamic-island-icon {
+  --amb-tilt: 4deg;
+  animation: amb-sway calc(5s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.dynamic-island.is-live .dynamic-island-icon svg {
+  --amb-scale: 1.06;
+  animation: amb-breathe calc(4.4s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.splash-screen.is-live .splash-logo {
+  --amb-scale: 1.04;
+  animation: amb-breathe calc(5.6s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.splash-screen.is-live .splash-figures > * {
+  --amb-amp: 2px;
+  animation: amb-bob calc(6.4s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.splash-screen.is-live .splash-figures > *:nth-child(2) { animation-delay: -1.9s; }
+.splash-screen.is-live .splash-figures > *:nth-child(3) { animation-delay: -3.6s; }
+
+/* ===== EXTRA LIVELY SET (FILLS THE GAPS IN THE OLD OVERLOADED SET) ===== */
+
+.view-heading.is-live .section-kicker,
+.overview-intro.is-live .section-kicker,
+.settings-heading.is-live .section-kicker {
+  animation: amb-pulse calc(6.4s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .toolchain-panel .panel-heading {
+  --amb-amp: 2px;
+  animation: amb-float calc(7.8s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .stat-strip strong {
+  transform-origin: left center;
+  --amb-scale: 1.02;
+  animation: amb-number calc(6.2s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .overview-package-bars {
+  --amb-amp: 1.5px;
+  animation: amb-float calc(9.4s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .empty-figures > * {
+  --amb-amp: 2px;
+  animation: amb-bob calc(5.8s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .empty-figures > *:nth-child(2) { animation-delay: -1.4s; }
+.is-live .empty-figures > *:nth-child(3) { animation-delay: -2.8s; }
+
+/* Scan cards. */
+.is-live .format-card {
+  --amb-amp: 2.5px;
+  animation: amb-float calc(8.4s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .scan-action-block {
+  --amb-amp: 1.5px;
+  animation: amb-bob calc(7.4s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .scan-action-block + .scan-action-block { animation-delay: -2.6s; }
+
+.is-live .search-field svg {
+  --amb-tilt: 3deg;
+  animation: amb-tilt calc(6.6s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .table-more {
+  animation: amb-pulse calc(5.2s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .scan-results-grid .panel-heading > svg {
+  --amb-tilt: 4deg;
+  animation: amb-sway calc(6.2s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .discovered-configs strong {
+  animation: amb-pulse calc(4.6s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+/* Restore panels. */
+.is-live .import-copy {
+  --amb-amp: 2px;
+  animation: amb-float calc(8.6s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .restore-preview-panel .panel-heading {
+  --amb-amp: 2px;
+  animation: amb-bob calc(7.4s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .custom-check {
+  --amb-scale: 1.06;
+  animation: amb-breathe calc(5.4s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .restore-group:nth-child(2) .custom-check { animation-delay: -1.8s; }
+.is-live .restore-group:nth-child(3) .custom-check { animation-delay: -3.6s; }
+
+.is-live .manager-name {
+  --amb-tilt: 2.4deg;
+  animation: amb-tilt calc(6.8s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .restore-hint {
+  --amb-amp: 1.5px;
+  animation: amb-slide calc(7.2s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .command-preview-card .panel-heading {
+  --amb-amp: 2px;
+  animation: amb-bob calc(8s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+/* Settings panels. */
+.is-live .settings-info-icon svg {
+  --amb-tilt: 4deg;
+  animation: amb-sway calc(6.2s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .settings-manager-status.is-available {
+  animation: amb-pulse calc(3.6s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .update-percent {
+  animation: amb-pulse calc(4.2s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .settings-section-top h3 {
+  --amb-amp: 1.5px;
+  animation: amb-float calc(8.8s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .requirements-skeleton-dot {
+  animation: amb-pulse calc(1.6s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.app-topbar.is-live .topbar-title strong {
+  --amb-amp: 1px;
+  animation: amb-slide calc(7.6s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.is-live .system-live-badge {
+  animation: amb-pulse calc(4.8s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.app-statusbar.is-live .statusbar-mono {
+  animation: amb-pulse calc(6.6s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+/* Island title. */
+.dynamic-island.is-live .dynamic-island-title {
+  --amb-amp: 1.5px;
+  animation: amb-float calc(6s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+/* ===== STATIC MULTI-COLOR GRADATION ===== */
+
+.app-content-shell {
+  background-image: var(--grad-wash);
+}
+
+.liquid-panel::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 14px;
+  left: 14px;
+  height: 2px;
+  border-radius: var(--r-pill);
+  background-image: var(--grad-edge);
+  opacity: 0.9;
+  pointer-events: none;
+}
+
+.app-content-shell::after {
+  right: 22px;
+  left: 22px;
+  height: 3px;
+}
+
+@supports (background-clip: text) or (-webkit-background-clip: text) {
+  .section-kicker {
+    background-image: var(--grad-text);
+    background-clip: text;
+    -webkit-background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+  }
+}
+
+.stat-strip > div,
+.restore-summary > div {
+  background-image: var(--grad-edge);
+  background-repeat: no-repeat;
+  background-position: 0 100%;
+  background-size: 100% 2px;
+}
+
+.package-table-head { position: relative; }
+
+.package-table-head::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 1.5px;
+  background-image: var(--grad-rule);
+  pointer-events: none;
+}
+
+.system-hero-figure,
+.scan-action-icon,
+.settings-update-mark {
+  background-image: var(--grad-soft);
+}
+
+.system-stat-meter > span,
+.island-progress-fill,
+.settings-update-progress span,
+.splash-modern-progress span {
+  background-image: var(--grad-accent);
+}
+
+.island-progress-fill,
+.settings-update-progress span,
+.splash-modern-progress span {
+  position: relative;
+  overflow: hidden;
+}
+
+.island-progress-fill {
+  width: 100%;
+  transform-origin: left center;
+  transition: transform 400ms var(--ease);
+}
+
+.island-progress-fill::after,
+.settings-update-progress span::after,
+.splash-modern-progress span::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: var(--sheen);
+  transform: translateX(-120%);
+  animation: sheen calc(2.4s * var(--motion-scale, 1)) linear infinite;
+  pointer-events: none;
+}
+
+.filter-tabs button.is-active {
+  background-color: var(--ink);
+  background-image: var(--grad-control);
+}
+
+.dynamic-island-icon,
+.dynamic-island-figure {
+  background-image: var(--grad-soft);
+}
+
+/* ===== PANEL AND CONTROL FEEDBACK ===== */
+
+.liquid-panel {
+  transition: border-color 140ms var(--ease);
+}
+
+.liquid-panel:hover {
+  border-color: color-mix(in srgb, var(--accent) 58%, var(--line-strong));
+}
+
+.liquid-card {
+  transition: transform 180ms var(--ease), border-color 140ms var(--ease);
+}
+
+.liquid-card:hover {
+  transform: translateY(-2px);
+}
+
+.package-results.liquid-panel:hover {
+  border-color: var(--line-strong);
+}
+
+.liquid-panel-inner[data-tilt] {
+  transform: perspective(760px) rotateX(calc(var(--rx, 0deg) * var(--tilt-gain, 1))) rotateY(calc(var(--ry, 0deg) * var(--tilt-gain, 1)));
+  transition: transform 260ms var(--ease);
+}
+
+.package-results .liquid-panel-inner[data-tilt] {
+  --tilt-gain: 0.35;
+}
+
+.sidebar-nav button,
+.theme-switch,
+.icon-button,
+.sidebar-system-card { translate: var(--mag-x, 0px) var(--mag-y, 0px); }
+
+.button:hover:not(:disabled),
+.icon-button:hover:not(:disabled),
+.theme-switch:hover {
+  transform: translateY(-2px) rotate(-0.5deg) scale(1.02);
+  border-color: var(--accent);
+}
+
+.button > svg { transition: transform 180ms var(--ease); }
+.button:hover:not(:disabled) > svg { transform: rotate(-6deg); }
+
+.button:active:not(:disabled),
+.icon-button:active:not(:disabled),
+.theme-switch:active {
+  transform: translateY(1px) scale(0.99);
+}
+
+.path-chip,
+.detected-count {
+  transition: transform 160ms var(--ease), background-color 140ms var(--ease);
+}
+
+.path-chip:hover,
+.detected-count:hover {
+  transform: translateY(-1px) rotate(-1deg);
+}
+
+.sidebar-nav button:hover {
+  border-color: var(--accent);
+}
+
+.filter-tabs button,
+.search-field,
+.settings-motion-switch button {
+  transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
+}
+
+.filter-tabs button:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.filter-tabs button.is-active:hover {
+  border-color: var(--line-strong);
+  background-color: var(--ink);
+}
+
+.search-field:focus-within {
+  border-color: var(--accent);
+}
+
+/* Data rows never move, tilt or scale. Hover paints a clear highlight. */
+.tool-row:hover,
+.package-table-row:hover,
+.restore-item:hover,
+.settings-manager-tile:hover,
+.settings-requirement-row:hover {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 0 var(--accent);
+}
+
+:root[data-motion="full"] .tool-row:hover .tool-mark,
+:root[data-motion="full"] .restore-item:hover .custom-check,
+:root[data-motion="full"] .settings-manager-tile:hover,
+:root[data-motion="full"] .settings-requirement-row:hover {
+  transform: none;
+}
+
+.custom-check { transition: background-color 140ms var(--ease), border-color 140ms var(--ease); }
+
+.settings-motion-switch button:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* Mascots on the chrome. They stay in the side and bottom bands. */
+.app-main { position: relative; }
+
+.mascot-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: clip;
+  contain: layout paint;
+  pointer-events: none;
+}
+
+.mascot-runner {
+  position: absolute;
+  bottom: 40px;
+  left: -34px;
+  opacity: 0.5;
+}
+
+.mascot-peeker {
+  position: absolute;
+  right: 10px;
+  bottom: 48px;
+  opacity: 0.5;
+  transform-origin: 100% 84%;
+}
+
+.mascot-doodle-runner {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  opacity: 0.2;
+}
+
+.mascot-layer.is-live .mascot-runner {
+  animation: mascot-run calc(9.5s * var(--motion-scale, 1)) linear infinite;
+}
+
+.mascot-layer.is-live .mascot-peeker {
+  animation: mascot-peek calc(7s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.mascot-layer.is-live .mascot-dash {
+  animation: mascot-dash calc(4s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.app-sidebar.is-live .sidebar-hanger-swing {
+  transform-origin: 50% 0;
+  animation: amb-hang calc(5.6s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.sidebar-hanger .figure-person { animation: none; }
+
+/* The cursor halo hides over filters, pills and data controls. */
+.cursor-companion {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 360;
+  opacity: 0;
+  transition: opacity 200ms var(--ease);
+  pointer-events: none;
+  contain: layout paint;
+  margin: -18px 0 0 -18px;
+}
+
+.cursor-companion[data-active="true"] { opacity: 1; }
+
+.cursor-companion-ring {
+  display: block;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%);
+  transform: scale(0.72);
+  transition: transform 220ms var(--ease), opacity 220ms var(--ease);
+}
+
+.cursor-companion[data-moving="true"] .cursor-companion-ring { transform: scale(0.9); }
+.cursor-companion[data-moving="false"] .cursor-companion-ring { transform: scale(0.72); opacity: 0.7; }
+
+.cursor-companion.is-pulse .cursor-companion-ring {
+  animation: companion-pulse calc(380ms * var(--motion-scale, 1)) var(--ease) both;
+}
+
+@keyframes companion-pulse {
+  0% { transform: scale(0.8); opacity: 0.9; }
+  100% { transform: scale(1.25); opacity: 0.5; }
+}
+
+/* The narrow layout has controls near the bottom edge. Keep the chrome clean. */
+@media (max-width: 900px) {
+  .mascot-layer { display: none; }
+}
+
+/* ===== SVG MOTION ===== */
+
+.shape-stroke { animation: none; }
+
+.migration-flow[data-amb].is-live .flow-led {
+  animation: amb-pulse calc(2.4s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.migration-flow[data-amb].is-live .flow-node {
+  --amb-amp: 2px;
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: amb-bob calc(7.4s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.migration-flow[data-amb].is-live .flow-node-2 { animation-delay: -2.1s; }
+.migration-flow[data-amb].is-live .flow-node-3 { animation-delay: -4.3s; }
+
+.package-bars[data-amb].is-live .ghost-bar {
+  animation: amb-pulse calc(3.4s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.package-bars[data-amb].is-live .bar {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: bar-breathe calc(4.5s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.scan-radar[data-amb].is-live .radar-sweep {
+  transform-box: view-box;
+  transform-origin: 110px 110px;
+  animation: radar-sweep calc(12s * var(--motion-scale, 1)) linear infinite;
+}
+
+.scan-radar[data-amb].is-live .radar-rings {
+  transform-box: view-box;
+  transform-origin: 110px 110px;
+  animation: spin-slow calc(80s * var(--motion-scale, 1)) linear infinite;
+}
+
+.scan-radar[data-amb].is-live .radar-blip {
+  animation: pulse-soft calc(2.2s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.scan-radar[data-amb].is-live .radar-blip:nth-of-type(2) { animation-delay: -1.1s; }
+.scan-radar[data-amb].is-live .radar-blip:nth-of-type(3) { animation-delay: -0.4s; }
+
+.scan-radar[data-amb].is-live[data-scanning="true"] .radar-sweep {
+  animation-duration: calc(4s * var(--motion-scale, 1));
+}
+
+.restore-pipeline[data-amb].is-live .pipeline-stage {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  --amb-amp: 2px;
+  --amb-tilt: 0.4deg;
+  animation: amb-bob calc(8s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.restore-pipeline[data-amb].is-live .pipeline-stage:nth-of-type(2) { animation-delay: -2.6s; }
+.restore-pipeline[data-amb].is-live .pipeline-stage:nth-of-type(3) { animation-delay: -4.4s; }
+
+.restore-pipeline .pipeline-arrow {
+  stroke-dasharray: 6 6;
+}
+
+/* ===== DYNAMIC ISLAND / PAGE / THEME ===== */
+
+.dynamic-island {
+  animation: toast-drop 180ms var(--ease) both;
+}
+
+.dynamic-island-figure .figure-person { animation: none; }
+
+.page-wipe {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  pointer-events: none;
+}
+
+.page-wipe::before,
+.page-wipe::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 52%;
+  background: var(--ink);
+  animation: wipe-sweep calc(520ms * var(--motion-scale, 1)) cubic-bezier(0.68, -0.6, 0.32, 1.6) both;
+}
+
+.page-wipe::before { left: 0; transform-origin: left center; }
+.page-wipe::after { right: 0; background: var(--grad-accent); transform-origin: right center; animation-delay: 40ms; }
+
+.page-wipe[data-dir="-1"]::before,
+.page-wipe[data-dir="-1"]::after { animation-direction: reverse; }
+
+.theme-veil {
+  animation: veil-wipe 420ms var(--ease) forwards;
+}
+
+/* The loader is a fixed layer. It fades and lifts; it never reflows the app. */
+.splash-screen { overflow: hidden; }
+.splash-screen.is-leaving { animation: splash-fade 360ms var(--ease) forwards; pointer-events: none; }
+.splash-screen.is-leaving .splash-modern-content { transform: translateY(-10px); opacity: 0; transition: transform 340ms var(--ease), opacity 300ms ease; }
+.splash-screen.is-leaving .splash-logo { animation: none; transform: scale(1.06); }
+.splash-screen.is-leaving .splash-figures > * { animation: none; transform: translateY(12px); opacity: 0; transition: transform 320ms ease, opacity 300ms ease; }
+
+/* ===== SETTINGS MOTION CONTROL ===== */
+
+.settings-motion-panel .liquid-panel-inner { padding: 16px 18px; }
+
+.settings-motion-switch { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.settings-motion-switch button {
+  min-height: 30px;
+  padding: 5px 12px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--r-pill);
+  background: var(--card);
+  color: var(--ink);
+  font-family: var(--font-data);
+  font-size: calc(9.5px * var(--font-scale, 1.1));
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.settings-motion-switch button.is-active { background: var(--ink); color: var(--on-ink); }
+
+.motion-level-note {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: calc(9.5px * var(--font-scale, 1.1));
+}
+
+/* ===== CLICK BURSTS ===== */
+
+.fx-burst {
+  position: fixed;
+  z-index: 420;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.fx-burst i { position: absolute; top: 0; left: 0; display: block; }
+
+/* ===== 3D DEPTH SET =====
+   Real perspective on cards, marks and mascots. Only transform and opacity
+   move. The angles shrink in calm mode and stop in off mode. */
+
+:root {
+  --tilt-gain: 1;
+  --amb-ry: 7deg;
+}
+
+@keyframes amb-turn {
+  0%, 100% { transform: perspective(700px) rotateY(calc(var(--amb-ry, 7deg) * -1)) rotateX(2deg); }
+  50% { transform: perspective(700px) rotateY(var(--amb-ry, 7deg)) rotateX(-2deg); }
+}
+
+@keyframes amb-turntable {
+  0%, 100% { transform: perspective(760px) translateY(0) rotateX(3deg) rotateY(calc(var(--amb-ry, 7deg) * -0.7)); }
+  50% { transform: perspective(760px) translateY(calc(var(--amb-amp, 1.5px) * -1)) rotateX(-2deg) rotateY(calc(var(--amb-ry, 7deg) * 0.7)); }
+}
+
+@keyframes amb-depth {
+  0%, 100% { transform: perspective(820px) translateY(0) scale(1); }
+  50% { transform: perspective(820px) translateY(calc(var(--amb-amp, 2px) * -1)) scale(var(--amb-scale, 1.03)); }
+}
+
+/* A hanging figure dangles slower and with a smaller arc. */
+.app-sidebar .sidebar-hanger .figure-run {
+  --gait-dur: 4.8s;
+  --gait-leg: 6deg;
+  --gait-arm: 4deg;
+}
+
+.sidebar-hanger .figure-art > g,
+.sidebar-hanger .figure-body,
+.sidebar-hanger .figure-head-group { animation: none; }
+
+/* ===== WALK CYCLE =====
+   Each limb has its own pivot, so the figure uses its legs instead of
+   sliding like a cardboard cut-out. */
+
+@keyframes gait-leg {
+  0%, 100% { rotate: calc(var(--gait-leg, 24deg) * -1); }
+  50% { rotate: var(--gait-leg, 24deg); }
+}
+
+@keyframes gait-arm {
+  0%, 100% { rotate: var(--gait-arm, 14deg); }
+  50% { rotate: calc(var(--gait-arm, 14deg) * -1); }
+}
+
+@keyframes gait-torso {
+  0%, 100% { rotate: var(--gait-lean, 3deg); }
+  50% { rotate: calc(var(--gait-lean, 3deg) * 0.5); }
+}
+
+@keyframes gait-bob {
+  0%, 100% { translate: 0 0; }
+  25% { translate: 0 calc(var(--gait-bob, 1.5px) * -1); }
+  50% { translate: 0 0; }
+  75% { translate: 0 calc(var(--gait-bob, 1.5px) * -1); }
+}
+
+@keyframes gait-shadow {
+  0%, 100% { transform: translateX(-50%) scaleX(1); opacity: 0.55; }
+  50% { transform: translateX(-50%) scaleX(0.74); opacity: 0.3; }
+}
+
+.figure-run {
+  --gait-dur: 620ms;
+  --gait-leg: 24deg;
+  --gait-arm: 14deg;
+  --gait-lean: 3deg;
+  --gait-bob: 1.5px;
+}
+
+.figure-run .figure-limb { transform-box: view-box; }
+.figure-run .figure-body,
+.figure-run .figure-head-group { transform-box: view-box; transform-origin: 20px 46.5px; }
+.figure-run .figure-art > g { transform-box: view-box; transform-origin: 20px 46.5px; }
+
+.figure-run .figure-leg-a {
+  transform-origin: 17px 46.5px;
+  animation: gait-leg calc(var(--gait-dur) * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.figure-run .figure-leg-b {
+  transform-origin: 23px 46.5px;
+  animation: gait-leg calc(var(--gait-dur) * var(--motion-scale, 1)) ease-in-out infinite;
+  animation-delay: calc(var(--gait-dur) * -0.5);
+}
+
+.figure-run .figure-arm-a {
+  transform-origin: 13.2px 32px;
+  animation: gait-arm calc(var(--gait-dur) * var(--motion-scale, 1)) ease-in-out infinite;
+  animation-delay: calc(var(--gait-dur) * -0.5);
+}
+
+.figure-run .figure-arm-b {
+  transform-origin: 26.8px 32px;
+  animation: gait-arm calc(var(--gait-dur) * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.figure-run .figure-body {
+  animation: gait-bob calc(var(--gait-dur) * 0.5 * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.figure-run .figure-head-group {
+  animation: gait-bob calc(var(--gait-dur) * 0.5 * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.figure-run .figure-art > g {
+  animation: gait-torso calc(var(--gait-dur) * 2 * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.mascot-runner-shadow {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 84%;
+  height: 5px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--ink) 42%, transparent), transparent 72%);
+  animation: gait-shadow calc(var(--gait-dur, 620ms) * 0.5 * var(--motion-scale, 1)) ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* ===== PRE-PAINTED DEPTH SHADOW =====
+   One static shadow layer per tiltable panel. Only its opacity moves, so the
+   browser never repaints the shadow itself. */
+
+.panel-depth {
+  position: absolute;
+  inset: 8px 6px -10px;
+  z-index: 0;
+  border-radius: inherit;
+  box-shadow: 0 20px 30px -20px color-mix(in srgb, var(--ink) 62%, transparent);
+  opacity: 0;
+  transition: opacity calc(200ms * var(--motion-scale, 1)) var(--ease);
+  pointer-events: none;
+}
+
+.liquid-panel-inner { position: relative; z-index: 1; }
+
+.liquid-panel:hover > .panel-depth { opacity: 1; }
+
+/* The package table turns its tilt off, so its shadow stays off too. */
+.package-results .panel-depth { display: none; }
+
+:root[data-motion="off"] .panel-depth { opacity: 0 !important; }
+
+/* Slow 3D turns on the chrome marks. */
+.app-sidebar.is-live .brand-logo {
+  --amb-ry: 9deg;
+  animation: amb-turn calc(12s * var(--motion-scale, 1)) ease-in-out infinite;
+  transform-origin: 50% 60%;
+}
+
+.dynamic-island.is-live .dynamic-island-icon {
+  --amb-ry: 10deg;
+  animation: amb-turn calc(5.6s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+/* The overview numbers turn in a shallow 3D arc. The strip carries is-live,
+   so the cards hang from the strip itself, not from an ancestor. */
+.stat-strip.is-live > div {
+  --amb-amp: 1.5px;
+  animation: amb-turntable calc(7.4s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.stat-strip.is-live > div:nth-child(2) { animation-delay: -1.9s; }
+.stat-strip.is-live > div:nth-child(3) { animation-delay: -3.4s; }
+.stat-strip.is-live > div:nth-child(4) { animation-delay: -5.1s; }
+
+.is-live .system-hero-figure,
+.system-hero-figure.is-live {
+  --amb-amp: 3px;
+  --amb-scale: 1.025;
+  animation-name: amb-depth;
+}
+
+/* ===== MOTION BUDGET =====
+   Full keeps the character loops and the data figures. Repeated chrome,
+   list items and large text blocks hold still, so fewer layers animate at
+   the same time and the desktop webview stays near 60 fps. */
+
+:root[data-motion="full"] .app-sidebar .brand-block,
+:root[data-motion="full"] .statusbar-item,
+:root[data-motion="full"] .statusbar-mono,
+:root[data-motion="full"] .topbar-title strong,
+:root[data-motion="full"] .icon-button svg,
+:root[data-motion="full"] .stat-strip > div,
+:root[data-motion="full"] .stat-strip strong,
+:root[data-motion="full"] .restore-summary > div,
+:root[data-motion="full"] .system-proof,
+:root[data-motion="full"] .system-stat-strip .system-stat,
+:root[data-motion="full"] .system-stat-icon svg,
+:root[data-motion="full"] .system-stat-meter > span,
+:root[data-motion="full"] .system-live-badge,
+:root[data-motion="full"] .empty-inline,
+:root[data-motion="full"] .empty-inline-scan svg,
+:root[data-motion="full"] .motion-pulse-dots,
+:root[data-motion="full"] .is-live .figure-person,
+:root[data-motion="full"] .is-live .figure-doodle,
+:root[data-motion="full"] .is-live .figure-bubble,
+:root[data-motion="full"] .scan-action-icon,
+:root[data-motion="full"] .scan-action-icon svg,
+:root[data-motion="full"] .scan-action-block,
+:root[data-motion="full"] .scan-buttons,
+:root[data-motion="full"] .import-pipeline-figure,
+:root[data-motion="full"] .file-sheet,
+:root[data-motion="full"] .terminal-sheet,
+:root[data-motion="full"] .import-flow,
+:root[data-motion="full"] .import-copy,
+:root[data-motion="full"] .restore-config-note,
+:root[data-motion="full"] .restore-group,
+:root[data-motion="full"] .restore-group-heading,
+:root[data-motion="full"] .restore-hint,
+:root[data-motion="full"] .restore-preview-panel .panel-heading,
+:root[data-motion="full"] .custom-check,
+:root[data-motion="full"] .command-line,
+:root[data-motion="full"] .command-note,
+:root[data-motion="full"] .command-preview-card .panel-heading,
+:root[data-motion="full"] .settings-version-pill,
+:root[data-motion="full"] .settings-update-mark svg,
+:root[data-motion="full"] .settings-update-progress span,
+:root[data-motion="full"] .settings-info-icon svg,
+:root[data-motion="full"] .settings-manager-status,
+:root[data-motion="full"] .update-percent,
+:root[data-motion="full"] .settings-section-top h3,
+:root[data-motion="full"] .requirements-skeleton-dot,
+:root[data-motion="full"] .toolchain-panel .panel-heading,
+:root[data-motion="full"] .overview-package-bars,
+:root[data-motion="full"] .empty-figures > *,
+:root[data-motion="full"] .search-field svg,
+:root[data-motion="full"] .table-more,
+:root[data-motion="full"] .scan-results-grid .panel-heading > svg,
+:root[data-motion="full"] .discovered-configs strong,
+:root[data-motion="full"] .manager-name,
+:root[data-motion="full"] .manager-row,
+:root[data-motion="full"] .manager-dot,
+:root[data-motion="full"] .system-live-dot,
+:root[data-motion="full"] .flow-led,
+:root[data-motion="full"] .flow-node,
+:root[data-motion="full"] .pipeline-stage,
+:root[data-motion="full"] .dynamic-island-title,
+:root[data-motion="full"] .splash-figures > *,
+:root[data-motion="full"] .sidebar-system-card,
+:root[data-motion="full"] .system-emblem {
+  animation: none !important;
+}
+
+/* ===== PHASE =====
+   Every loop keeps running. The phase only tunes its speed, amplitude or
+   accent, so the motion answers what the app is doing right now. */
+
+.app-root[data-phase="busy"] .heading-doodles[data-amb].is-live > * {
+  --amb-amp: 1.6px;
+  --amb-tilt: 0.3deg;
+}
+
+.app-root[data-phase="busy"] .statusbar-item,
+.app-root[data-phase="busy"] .sidebar-nav button {
+  --amb-amp: 1px;
+}
+
+.app-root[data-phase="done"] .system-live-badge,
+.app-root[data-phase="done"] .statusbar-dot {
+  --amb-amp: 2.6px;
+}
+
+.scan-radar[data-phase="busy"].is-live .radar-sweep {
+  animation-duration: calc(4s * var(--motion-scale, 1));
+}
+
+.scan-radar[data-phase="done"].is-live .radar-sweep {
+  animation-duration: calc(12s * var(--motion-scale, 1));
+}
+
+.scan-radar[data-phase="done"].is-live .radar-blip {
+  animation-duration: calc(3s * var(--motion-scale, 1));
+}
+
+.package-bars[data-phase="done"].is-live .bar {
+  animation-duration: calc(5.4s * var(--motion-scale, 1));
+}
+
+.restore-pipeline[data-phase="done"].is-live .pipeline-stage {
+  --amb-amp: 2.6px;
+}
+
+.restore-pipeline[data-phase="busy"].is-live .pipeline-stage {
+  --amb-amp: 1.4px;
+}
+
+[data-phase="busy"] .island-progress-fill::after,
+[data-phase="busy"] .settings-update-progress span::after,
+.settings-update-progress[data-phase="busy"] span::after {
+  animation-duration: calc(1.5s * var(--motion-scale, 1));
+}
+
+[data-phase="done"] .island-progress-fill::after,
+[data-phase="done"] .settings-update-progress span::after,
+.settings-update-progress[data-phase="done"] span::after {
+  animation-duration: calc(3.4s * var(--motion-scale, 1));
+}
+
+[data-phase="error"] .statusbar-dot,
+[data-phase="error"] .settings-update-error,
+.settings-update-error[data-phase="error"] {
+  animation: error-shake calc(360ms * var(--motion-scale, 1)) var(--ease) both;
+}
+
+/* ===== COMPLETION MOTION ===== */
+
+@keyframes check-draw {
+  from { stroke-dashoffset: 26; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes ring-pop {
+  0% { transform: scale(0.4); opacity: 0; }
+  45% { transform: scale(1.12); opacity: 0.9; }
+  100% { transform: scale(1); opacity: 0.55; }
+}
+
+@keyframes badge-pop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.14) rotate(-2deg); }
+  70% { transform: scale(0.98) rotate(1deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+@keyframes row-settle {
+  0% { translate: 0 5px; opacity: 0.35; }
+  100% { translate: 0 0; opacity: 1; }
+}
+
+@keyframes stage-fill {
+  0% { opacity: 0.35; }
+  55% { opacity: 1; }
+  100% { opacity: 1; }
+}
+
+@keyframes progress-finish {
+  0% { scale: 1 1; }
+  40% { scale: 1 1.35; }
+  100% { scale: 1 1; }
+}
+
+@keyframes error-shake {
+  0%, 100% { translate: 0 0; }
+  20% { translate: -4px 0; }
+  40% { translate: 4px 0; }
+  60% { translate: -2px 0; }
+  80% { translate: 2px 0; }
+}
+
+@keyframes flight-to-disk {
+  0% { opacity: 0; translate: 0 0; scale: 0.9; }
+  20% { opacity: 1; }
+  100% { opacity: 0; translate: 120px -96px; scale: 0.55; }
+}
+
+@keyframes done-glow {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent); }
+  45% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--accent) 26%, transparent); }
+  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent); }
+}
+
+@keyframes stamp-in {
+  0% { opacity: 0; transform: scale(1.6) rotate(-8deg); }
+  55% { opacity: 1; transform: scale(0.94) rotate(2deg); }
+  100% { opacity: 1; transform: scale(1) rotate(-2deg); }
+}
+
+@keyframes tally-bump {
+  0% { scale: 1; }
+  40% { scale: 1.16; }
+  100% { scale: 1; }
+}
+
+@keyframes button-done {
+  0% { transform: scale(1); }
+  40% { transform: scale(0.96); }
+  70% { transform: scale(1.04); }
+  100% { transform: scale(1); }
+}
+
+@keyframes island-cheer {
+  0% { transform: scale(0.7); opacity: 0; }
+  50% { transform: scale(1.08); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes retry-pulse {
+  0%, 100% { border-color: var(--line-strong); }
+  50% { border-color: var(--warn, #c2410c); }
+}
+
+@keyframes selection-settle {
+  0% { scale: 1; }
+  45% { scale: 1.25; }
+  100% { scale: 1; }
+}
+
+@keyframes focus-ring {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); }
+  100% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--accent) 0%, transparent); }
+}
+
+@keyframes scroll-settle {
+  from { opacity: 0.35; translate: 0 8px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+/* Heading rows that hold a done mark and a button. */
+.package-heading-marks,
+.restore-preview-marks {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.package-heading-marks .complete-stamp,
+.restore-preview-marks .complete-stamp {
+  font-family: var(--font-data);
+  font-size: calc(9px * var(--font-scale, 1.1));
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+/* One-shot marks. They play once per completion, then rest. */
+.complete-check { flex: none; overflow: visible; }
+
+.complete-check .complete-ring {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  opacity: 0.55;
+}
+
+.complete-check .check-path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 26;
+  stroke-dashoffset: 0;
+}
+
+.complete-check.is-firing .check-path {
+  animation: check-draw 520ms var(--ease) both;
+}
+
+.complete-check.is-firing .complete-ring {
+  animation: ring-pop 620ms var(--ease) both;
+}
+
+.complete-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  opacity: 0;
+  transform-origin: 50% 50%;
+  pointer-events: none;
+}
+
+.complete-stamp.is-shown {
+  opacity: 1;
+  animation: stamp-in calc(560ms * var(--motion-scale, 1)) var(--ease) both;
+}
+
+.settings-version-pill.is-badge-pop {
+  animation: badge-pop calc(520ms * var(--motion-scale, 1)) var(--ease) both;
+}
+
+.is-tally-bump {
+  animation: tally-bump calc(480ms * var(--motion-scale, 1)) var(--ease) both;
+}
+
+.button.is-button-done {
+  animation: button-done calc(420ms * var(--motion-scale, 1)) var(--ease) both;
+}
+
+.is-done-glow {
+  animation: done-glow calc(900ms * var(--motion-scale, 1)) var(--ease) both;
+}
+
+.is-retry-pulse {
+  animation: retry-pulse calc(1.4s * var(--motion-scale, 1)) ease-in-out infinite;
+}
+
+.button.is-focus-ring {
+  animation: focus-ring calc(620ms * var(--motion-scale, 1)) var(--ease) both;
+}
+
+[data-complete="true"] .package-table-row,
+[data-complete="true"] .restore-item,
+[data-complete="true"] .settings-requirement-row {
+  animation: row-settle calc(360ms * var(--motion-scale, 1)) var(--ease) both;
+}
+
+[data-complete="true"] .package-table-row:nth-child(2),
+[data-complete="true"] .restore-item:nth-child(2),
+[data-complete="true"] .settings-requirement-row:nth-child(2) { animation-delay: 40ms; }
+
+[data-complete="true"] .package-table-row:nth-child(3),
+[data-complete="true"] .restore-item:nth-child(3),
+[data-complete="true"] .settings-requirement-row:nth-child(3) { animation-delay: 80ms; }
+
+[data-complete="true"] .package-table-row:nth-child(4) { animation-delay: 120ms; }
+[data-complete="true"] .package-table-row:nth-child(5) { animation-delay: 160ms; }
+[data-complete="true"] .package-table-row:nth-child(6) { animation-delay: 200ms; }
+[data-complete="true"] .package-table-row:nth-child(7) { animation-delay: 240ms; }
+[data-complete="true"] .package-table-row:nth-child(8) { animation-delay: 280ms; }
+
+.restore-pipeline[data-complete="true"] .pipeline-stage {
+  animation: stage-fill calc(520ms * var(--motion-scale, 1)) var(--ease) both;
+}
+
+.restore-pipeline[data-complete="true"] .pipeline-stage:nth-of-type(2) { animation-delay: 90ms; }
+.restore-pipeline[data-complete="true"] .pipeline-stage:nth-of-type(3) { animation-delay: 180ms; }
+
+.island-progress-fill.is-finished,
+.settings-update-progress span.is-finished {
+  animation: progress-finish calc(700ms * var(--motion-scale, 1)) var(--ease) both;
+}
+
+.island-progress-fill.is-finished::after,
+.settings-update-progress span.is-finished::after {
+  animation: sheen calc(900ms * var(--motion-scale, 1)) linear 1 both;
+}
+
+.settings-manager-status.is-available[data-done="true"] {
+  animation: selection-settle calc(380ms * var(--motion-scale, 1)) var(--ease) both;
+}
+
+.custom-check {
+  transform-origin: 50% 50%;
+}
+
+.restore-item input:checked + .custom-check {
+  animation: selection-settle calc(360ms * var(--motion-scale, 1)) var(--ease) both;
+}
+
+.settings-requirement-toggle input:checked + span::before {
+  animation: selection-settle calc(320ms * var(--motion-scale, 1)) var(--ease) both;
+}
+
+/* Export flight: the sheet leaves the button and heads to the disk doodle. */
+.export-flight {
+  position: fixed;
+  z-index: 415;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--accent);
+  border: 1.5px solid var(--accent);
+  pointer-events: none;
+  animation: flight-to-disk calc(760ms * var(--motion-scale, 1)) var(--ease) both;
+}
+
+/* The island success ring: one pop, then it rests. */
+.island-ring {
+  position: absolute;
+  inset: 8px auto auto 8px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  opacity: 0;
+  pointer-events: none;
+  animation: ring-pop 620ms var(--ease) both;
+}
+
+.dynamic-island[data-kind="success"] {
+  animation: toast-drop 180ms var(--ease) both, island-cheer 520ms var(--ease) both;
+}
+
+/* The app marks a completed block; its loops slow down but keep going. */
+[data-complete="true"] .is-live .button-primary {
+  --amb-scale: 1.006;
+}
+
+/* ===== CONTAINMENT =====
+   A moving child cannot re-run layout for its neighbours. */
+
+.system-hero-figure,
+.system-emblem,
+.manager-row,
+.scan-action-icon,
+.format-card,
+.import-pipeline-figure,
+.restore-preview-panel,
+.restore-group,
+.settings-update-mark,
+.settings-info-icon,
+.dynamic-island,
+.package-table,
+.tool-list,
+.settings-manager-grid,
+.settings-requirement-list,
+.restore-items {
+  contain: layout paint style;
+}
+
+.restore-groups,
+.settings-requirement-list,
+.package-table,
+.settings-manager-grid {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px;
+}
+
+/* ===== SCROLL-DRIVEN (latest browsers) =====
+   The wrapper settles as it enters view without a scroll listener.
+   Older browsers simply show it. */
+
+@supports (animation-timeline: view()) {
+  :root[data-scroll-tl="true"] .scroll-settle {
+    animation: scroll-settle linear both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 35%;
+  }
+}
+
+/* ===== ENTRANCES =====
+   Native starting styles for the island and toast. */
+
+@starting-style {
+  .dynamic-island {
+    opacity: 0;
+    translate: 0 -10px;
+  }
+
+  .complete-stamp.is-shown {
+    opacity: 0;
+  }
+}
+
+/* ===== FX HOST ===== */
+
+.fx-burst {
+  top: 0;
+  left: 0;
+  will-change: transform;
+}
+
+.fx-burst .fx-ring {
+  position: absolute;
+  top: -18px;
+  left: -18px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ===== CALM =====
+   Calm drops loops instead of only slowing them. Only the characters and
+   the two chrome marks keep moving; everything else holds still. */
+
+:root[data-motion="calm"] .app-sidebar .brand-block,
+:root[data-motion="calm"] .sidebar-nav button,
+:root[data-motion="calm"] .statusbar-item,
+:root[data-motion="calm"] .statusbar-mono,
+:root[data-motion="calm"] .topbar-title strong,
+:root[data-motion="calm"] .theme-switch,
+:root[data-motion="calm"] .icon-button svg,
+:root[data-motion="calm"] .view-heading,
+:root[data-motion="calm"] .overview-intro,
+:root[data-motion="calm"] .settings-heading,
+:root[data-motion="calm"] .section-kicker,
+:root[data-motion="calm"] .stat-strip > div,
+:root[data-motion="calm"] .stat-strip strong,
+:root[data-motion="calm"] .restore-summary > div,
+:root[data-motion="calm"] .system-proof,
+:root[data-motion="calm"] .system-stat-strip .system-stat,
+:root[data-motion="calm"] .system-stat-icon svg,
+:root[data-motion="calm"] .system-stat-meter > span,
+:root[data-motion="calm"] .system-live-badge,
+:root[data-motion="calm"] .button-primary,
+:root[data-motion="calm"] .empty-inline,
+:root[data-motion="calm"] .empty-inline-scan svg,
+:root[data-motion="calm"] .motion-pulse-dots,
+:root[data-motion="calm"] .is-live .figure-person,
+:root[data-motion="calm"] .is-live .figure-doodle,
+:root[data-motion="calm"] .is-live .figure-bubble,
+:root[data-motion="calm"] .heading-doodles > *,
+:root[data-motion="calm"] .system-hero-figure,
+:root[data-motion="calm"] .scan-action-icon,
+:root[data-motion="calm"] .scan-action-icon svg,
+:root[data-motion="calm"] .scan-action-block,
+:root[data-motion="calm"] .scan-buttons,
+:root[data-motion="calm"] .import-pipeline-figure,
+:root[data-motion="calm"] .file-sheet,
+:root[data-motion="calm"] .terminal-sheet,
+:root[data-motion="calm"] .import-flow,
+:root[data-motion="calm"] .import-copy,
+:root[data-motion="calm"] .restore-config-note,
+:root[data-motion="calm"] .restore-group,
+:root[data-motion="calm"] .restore-group-heading,
+:root[data-motion="calm"] .restore-hint,
+:root[data-motion="calm"] .restore-preview-panel .panel-heading,
+:root[data-motion="calm"] .custom-check,
+:root[data-motion="calm"] .command-line,
+:root[data-motion="calm"] .command-note,
+:root[data-motion="calm"] .command-preview-card .panel-heading,
+:root[data-motion="calm"] .settings-version-pill,
+:root[data-motion="calm"] .settings-update-mark svg,
+:root[data-motion="calm"] .settings-update-progress span,
+:root[data-motion="calm"] .settings-info-icon svg,
+:root[data-motion="calm"] .settings-manager-status,
+:root[data-motion="calm"] .update-percent,
+:root[data-motion="calm"] .settings-section-top h3,
+:root[data-motion="calm"] .requirements-skeleton-dot,
+:root[data-motion="calm"] .toolchain-panel .panel-heading,
+:root[data-motion="calm"] .overview-package-bars,
+:root[data-motion="calm"] .empty-figures > *,
+:root[data-motion="calm"] .search-field svg,
+:root[data-motion="calm"] .table-more,
+:root[data-motion="calm"] .scan-results-grid .panel-heading > svg,
+:root[data-motion="calm"] .discovered-configs strong,
+:root[data-motion="calm"] .manager-name,
+:root[data-motion="calm"] .manager-row,
+:root[data-motion="calm"] .manager-dot,
+:root[data-motion="calm"] .system-live-dot,
+:root[data-motion="calm"] .flow-led,
+:root[data-motion="calm"] .flow-node,
+:root[data-motion="calm"] .pipeline-stage,
+:root[data-motion="calm"] .dynamic-island-title,
+:root[data-motion="calm"] .splash-figures > *,
+:root[data-motion="calm"] .ghost-bar,
+:root[data-motion="calm"] .package-bars .bar,
+:root[data-motion="calm"] .scan-radar .radar-sweep,
+:root[data-motion="calm"] .scan-radar .radar-rings,
+:root[data-motion="calm"] .scan-radar .radar-blip,
+:root[data-motion="calm"] .dynamic-island-figure .figure-person,
+:root[data-motion="calm"] .detected-count,
+:root[data-motion="calm"] .sidebar-system-card,
+:root[data-motion="calm"] .system-emblem {
+  animation: none !important;
+}
+
+:root[data-motion="calm"] {
+  --motion-scale: 1.8;
+  --tilt-gain: 0.45;
+  --amb-ry: 3deg;
+}
+
+:root[data-motion="calm"] .button:hover:not(:disabled),
+:root[data-motion="calm"] .icon-button:hover:not(:disabled),
+:root[data-motion="calm"] .theme-switch:hover {
+  transform: none;
+}
+
+:root[data-motion="calm"] .island-progress-fill::after,
+:root[data-motion="calm"] .settings-update-progress span::after,
+:root[data-motion="calm"] .splash-modern-progress span::after {
+  animation-duration: calc(4.2s * var(--motion-scale));
+}
+
+/* ===== COMPLETION PRIORITY =====
+   The motion budget above turns some idle loops off in full and calm.
+   Completion feedback is not an idle loop, so it keeps priority there.
+   Off, hidden window and reduced motion still stop it. */
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="off"]):not([data-app-hidden]) .settings-version-pill.is-badge-pop {
+    animation: badge-pop calc(520ms * var(--motion-scale, 1)) var(--ease) both !important;
+  }
+
+  :root:not([data-motion="off"]):not([data-app-hidden]) .button.is-button-done {
+    animation: button-done calc(420ms * var(--motion-scale, 1)) var(--ease) both !important;
+  }
+
+  :root:not([data-motion="off"]):not([data-app-hidden]) .button.is-focus-ring {
+    animation: focus-ring calc(620ms * var(--motion-scale, 1)) var(--ease) both !important;
+  }
+
+  :root:not([data-motion="off"]):not([data-app-hidden]) .restore-group.is-done-glow {
+    animation: done-glow calc(900ms * var(--motion-scale, 1)) var(--ease) both !important;
+  }
+
+  :root:not([data-motion="off"]):not([data-app-hidden]) .restore-pipeline[data-complete="true"] .pipeline-stage {
+    animation: stage-fill calc(520ms * var(--motion-scale, 1)) var(--ease) both !important;
+  }
+
+  :root:not([data-motion="off"]):not([data-app-hidden]) .restore-pipeline[data-complete="true"] .pipeline-stage:nth-of-type(2) {
+    animation-delay: 90ms !important;
+  }
+
+  :root:not([data-motion="off"]):not([data-app-hidden]) .restore-pipeline[data-complete="true"] .pipeline-stage:nth-of-type(3) {
+    animation-delay: 180ms !important;
+  }
+
+  :root:not([data-motion="off"]):not([data-app-hidden]) .settings-update-progress span.is-finished,
+  :root:not([data-motion="off"]):not([data-app-hidden]) .island-progress-fill.is-finished {
+    animation: progress-finish calc(700ms * var(--motion-scale, 1)) var(--ease) both !important;
+  }
+
+  :root:not([data-motion="off"]):not([data-app-hidden]) .settings-update-progress span.is-finished::after,
+  :root:not([data-motion="off"]):not([data-app-hidden]) .island-progress-fill.is-finished::after {
+    animation: sheen calc(900ms * var(--motion-scale, 1)) linear 1 both !important;
+  }
+
+  :root:not([data-motion="off"]):not([data-app-hidden]) .restore-item input:checked + .custom-check {
+    animation: selection-settle calc(360ms * var(--motion-scale, 1)) var(--ease) both !important;
+  }
+}
+
+/* ===== OFF ===== */
+
+:root[data-motion="off"] *,
+:root[data-motion="off"] *::before,
+:root[data-motion="off"] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* ===== HIDDEN WINDOW ===== */
+
+:root[data-app-hidden] *,
+:root[data-app-hidden] *::before,
+:root[data-app-hidden] *::after {
+  animation-play-state: paused !important;
+}
+
+/* ===== REDUCED MOTION / TRANSPARENCY / CONTRAST ===== */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .page-wipe { display: none; }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .app-sidebar { background: var(--paper); }
+  .theme-veil { display: none; }
+}
+
+@media (prefers-contrast: more) {
+  @supports (background-clip: text) or (-webkit-background-clip: text) {
+    .section-kicker {
+      background-image: none;
+      color: var(--accent);
+      -webkit-text-fill-color: currentColor;
+    }
+  }
+
+  .liquid-panel::after,
+  .stat-strip > div,
+  .restore-summary > div {
+    opacity: 1;
+    background-image: var(--grad-rule);
+  }
+}
