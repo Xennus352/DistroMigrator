@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.itlens.distromigrator</id>
+  <pkgname>distro-migrator</pkgname>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <name>DistroMigrator</name>
+  <summary>Back up and restore applications and configuration</summary>
+  <developer id="io.github.xennus352"><name>Xennus352</name></developer>
+  <description>
+    <p>Move your setup between Windows and Linux computers with a portable Markdown backup.</p>
+    <p>Compare the backup with the destination computer, see which applications are already installed, and review package installation commands before restoring. Extract configuration files separately for review.</p>
+  </description>
+  <launchable type="desktop-id">DistroMigrator.desktop</launchable>
+  <icon type="stock">distromigrator</icon>
+  <provides><binary>distromigrator</binary></provides>
+  <url type="homepage">https://distro-migrator.vercel.app</url>
+  <url type="help">https://distro-migrator.vercel.app/docs</url>
+  <url type="bugtracker">https://github.com/Xennus352/DistroMigrator/issues</url>
+  <categories><category>Utility</category><category>System</category></categories>
+  <content_rating type="oars-1.1" />
+</component>

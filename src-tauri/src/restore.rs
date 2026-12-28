@@ -1,4 +1,65 @@
-use crate::models::{BackupDocument, RestoreItem, RestorePreview, SystemInfo};
+use crate::models::{BackupDocument, PackageRecord, RestoreItem, RestorePreview, SystemInfo};
+
+fn inventory_manager(manager: &str) -> &str {
+    match manager {
+        "dpkg" => "apt",
+        "slackware-local" => "pkgtools-inventory",
+        other => other,
+    }
+}
+
+pub fn mark_installed(
+    preview: &mut RestorePreview,
+    packages: &[PackageRecord],
+    scan_warnings: Vec<String>,
+) {
+    let reliable = scan_warnings.is_empty();
+    preview.warnings.extend(scan_warnings);
+    for item in &mut preview.items {
+        let manager = inventory_manager(if item.target_manager.is_empty() {
+            &item.source_manager
+        } else {
+            &item.target_manager
+        });
+        let found = packages.iter().any(|package| {
+            inventory_manager(&package.manager) == manager
+                && if matches!(manager, "winget" | "choco" | "windows-inventory") {
+                    package.name.eq_ignore_ascii_case(&item.target_name)
+                } else {
+                    package.name == item.target_name
+                }
+        });
+        item.installed = if found {
+            Some(true)
+        } else if reliable
+            && matches!(
+                manager,
+                "apt"
+                    | "pacman"
+                    | "dnf"
+                    | "zypper"
+                    | "apk"
+                    | "xbps"
+                    | "emerge"
+                    | "nix"
+                    | "pkgtools-inventory"
+                    | "flatpak"
+                    | "snap"
+                    | "brew"
+                    | "winget"
+                    | "choco"
+                    | "windows-inventory"
+            )
+        {
+            Some(false)
+        } else {
+            None
+        };
+        if found {
+            item.selected = false;
+        }
+    }
+}
 
 fn available(system: &SystemInfo, manager: &str) -> bool {
     system
@@ -250,6 +311,7 @@ pub fn prepare_restore(document: &BackupDocument, target: &SystemInfo) -> Restor
                     target_manager: String::new(),
                     supported: false,
                     selected: false,
+                    installed: None,
                     warning: Some(if group.manager == "windows-inventory" {
                         "Inventory display name only; no installable package ID is available."
                             .into()
@@ -277,6 +339,7 @@ pub fn prepare_restore(document: &BackupDocument, target: &SystemInfo) -> Restor
                     original_name: package.name.clone(), target_name: package.name.clone(),
                     source_manager: group.manager.clone(), target_manager,
                     supported: archive_exists, selected: false,
+                    installed: None,
                     warning: Some(if archive_exists {
                         "A matching local archive was found. Review its source and integrity before installing; DistroMigrator does not verify Slackware archive signatures.".into()
                     } else {
@@ -313,6 +376,7 @@ pub fn prepare_restore(document: &BackupDocument, target: &SystemInfo) -> Restor
                 supported: !unknown_windows_id && !unknown_linux_id,
                 // A backup is input data, not approval to install. Users select each item.
                 selected: false,
+                installed: None,
                 warning,
             });
         }
@@ -323,11 +387,61 @@ pub fn prepare_restore(document: &BackupDocument, target: &SystemInfo) -> Restor
 
 #[cfg(test)]
 mod tests {
-    use super::{prepare_restore, target_manager_for};
+    use super::{mark_installed, prepare_restore, target_manager_for};
     use crate::models::{
         BackupDocument, BackupMetadata, BackupPackageGroup, DistroInfo, PackageManagerInfo,
         PackageRecord, SystemInfo,
     };
+
+    #[test]
+    fn installed_detection_uses_mapped_target_names_and_matching_managers() {
+        let host = target("Linux", "debian", &["apt"]);
+        let mut result = preview("winget", &["Git.Git", "VLC.VLC"], &host);
+        let installed = vec![
+            PackageRecord {
+                name: "git".into(),
+                version: "2.0".into(),
+                manager: "dpkg".into(),
+                explicitly_installed: true,
+            },
+            PackageRecord {
+                name: "vlc".into(),
+                version: String::new(),
+                manager: "snap".into(),
+                explicitly_installed: true,
+            },
+        ];
+        mark_installed(&mut result, &installed, vec![]);
+        assert_eq!(result.items[0].installed, Some(true));
+        assert!(!result.items[0].selected);
+        assert_eq!(result.items[1].installed, Some(false));
+    }
+
+    #[test]
+    fn a_failed_inventory_never_claims_packages_are_missing() {
+        let mut result = preview("apt", &["git"], &target("Linux", "debian", &["apt"]));
+        mark_installed(&mut result, &[], vec!["APT scan failed".into()]);
+        assert_eq!(result.items[0].installed, None);
+        assert!(
+            result
+                .warnings
+                .iter()
+                .any(|warning| warning == "APT scan failed")
+        );
+    }
+
+    #[test]
+    fn windows_package_ids_are_compared_without_case() {
+        let mut result = preview("winget", &["Git.Git"], &target("Windows", "", &["winget"]));
+        let installed = vec![PackageRecord {
+            name: "git.git".into(),
+            version: String::new(),
+            manager: "winget".into(),
+            explicitly_installed: true,
+        }];
+        mark_installed(&mut result, &installed, vec![]);
+        assert_eq!(result.items[0].installed, Some(true));
+    }
 
     #[test]
     fn windows_restore_keeps_the_original_manager_when_available() {

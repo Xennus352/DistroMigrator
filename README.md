@@ -119,6 +119,18 @@ uses the signed Tauri updater manifest from GitHub Releases.
 
 The active bundle targets can be narrowed in `src-tauri/tauri.conf.json`.
 
+Linux DEB and RPM packages include the desktop launcher, 512px application icon,
+AppStream metadata, publisher, homepage and Apache-2.0 license. Package hooks
+refresh the desktop and icon caches. App Center metadata for an older installed
+package updates after installing a newly built package.
+
+Importing a backup scans the destination inventory and marks applications that
+are already installed. Those entries are skipped in the installation plan.
+Use **Check installed apps** to refresh after making changes outside the app.
+Successful and partially successful restores mark each verified package as
+installed. An unavailable inventory check is shown as unverified rather than
+claiming that the application is missing.
+
 ### Uninstall on Windows
 
 Open **Settings → Uninstall DistroMigrator**, then confirm. The app closes and opens its Windows uninstaller. Both EXE/NSIS installations and MSI installations are supported. Administrator approval may be requested by Windows. Exported backups and applications installed through migration are kept.

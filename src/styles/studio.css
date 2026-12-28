@@ -69,6 +69,9 @@
 .topbar-status, .theme-switch, .icon-button { background: var(--card); box-shadow: none; border: 1px solid var(--line); }
 
 .backup-history-panel { margin-top: 4px; }
+.restore-install-status { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+.restore-install-status.is-installed { color: var(--accent); font-weight: 600; }
+.restore-item.is-installed { cursor: default; }
 .backup-history-list { display: grid; gap: 2px; }
 .backup-history-row { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px 0; border-top: 1px solid var(--line); }
 .backup-history-mark { width: 36px; height: 36px; flex: 0 0 36px; display: grid; place-items: center; border-radius: 12px; color: var(--muted); background: color-mix(in srgb, var(--line) 45%, transparent); }

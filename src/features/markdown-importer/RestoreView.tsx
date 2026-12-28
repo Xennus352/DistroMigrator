@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRightIcon,
+  ArrowClockwiseIcon,
   CheckCircleIcon,
   FileArrowDownIcon,
   TerminalWindowIcon,
@@ -31,6 +32,7 @@ export function RestoreView({ targetSystem }: { targetSystem: SystemInfo | null 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [importing, setImporting] = useState(false);
   const [extracting, setExtracting] = useState(false);
+  const [checkingInstalled, setCheckingInstalled] = useState(false);
   const [installing, setInstalling] = useState<string | null>(null);
   const [importedAt, setImportedAt] = useState(0);
   const [installedAt, setInstalledAt] = useState(0);
@@ -104,7 +106,7 @@ export function RestoreView({ targetSystem }: { targetSystem: SystemInfo | null 
     }
     const groups = new Map<string, string[]>();
     for (const item of items) {
-      if (!item.supported || !selected.has(itemKey(item))) continue;
+      if (!item.supported || item.installed === true || !selected.has(itemKey(item))) continue;
       const names = groups.get(item.targetManager) ?? [];
       if (!names.includes(item.targetName)) names.push(item.targetName);
       groups.set(item.targetManager, names);
@@ -136,7 +138,7 @@ export function RestoreView({ targetSystem }: { targetSystem: SystemInfo | null 
   }, [items]);
 
   const toggle = (item: RestoreItem) => {
-    if (!item.supported) return;
+    if (!item.supported || item.installed === true || installing !== null || checkingInstalled) return;
     const key = itemKey(item);
     setSelected((current) => {
       const next = new Set(current);
@@ -149,7 +151,7 @@ export function RestoreView({ targetSystem }: { targetSystem: SystemInfo | null 
   const installGroup = async (manager: string) => {
     if (installLock.current) return;
     const packages = [...new Set(items
-      .filter((item) => item.supported && item.targetManager === manager && selected.has(itemKey(item)))
+      .filter((item) => item.supported && item.installed !== true && item.targetManager === manager && selected.has(itemKey(item)))
       .map((item) => item.targetName))];
     if (!packages.length) return;
     installLock.current = true;
@@ -163,6 +165,10 @@ export function RestoreView({ targetSystem }: { targetSystem: SystemInfo | null 
     setInstalling(manager);
     try {
       const result = await runInstall(manager, packages, jobId);
+      const verified = new Set(result.verifiedPackages);
+      const verifiedKeys = new Set(items.filter((item) => item.targetManager === manager && verified.has(item.targetName)).map(itemKey));
+      setItems((current) => current.map((item) => verifiedKeys.has(itemKey(item)) ? { ...item, installed: true, selected: false } : item));
+      setSelected((current) => new Set([...current].filter((key) => !verifiedKeys.has(key))));
       if (!result.succeeded) return;
       setDoneManagers((current) => new Set(current).add(manager));
       setInstalledAt(Date.now());
@@ -175,6 +181,20 @@ export function RestoreView({ targetSystem }: { targetSystem: SystemInfo | null 
       activeJobId.current = null;
       setInstalling(null);
     }
+  };
+
+  const refreshInstalled = async () => {
+    if (!document || !targetSystem || checkingInstalled || installLock.current) return;
+    setCheckingInstalled(true);
+    try {
+      const preview = await prepareRestore(document, targetSystem);
+      setItems(preview.items);
+      setWarnings(preview.warnings);
+      const eligible = new Set(preview.items.filter((item) => item.supported && item.installed !== true).map(itemKey));
+      setSelected((current) => new Set([...current].filter((key) => eligible.has(key))));
+    } catch (error) {
+      island.push({ kind: "error", title: "Could not check installed apps", message: error instanceof Error ? error.message : String(error) });
+    } finally { setCheckingInstalled(false); }
   };
 
   const extractFiles = async () => {
@@ -194,7 +214,7 @@ export function RestoreView({ targetSystem }: { targetSystem: SystemInfo | null 
         <div>
           <span className="section-kicker">Import and restore</span>
           <h2>Review every package before it touches the system.</h2>
-          <p>Markdown blocks are validated, names are mapped for this distribution, and unsupported items stay out of the install plan.</p>
+          <p>Compare the backup with this machine. Already installed apps are marked and skipped; select the remaining packages to restore.</p>
         </div>
         <div className="heading-doodles" aria-hidden="true" data-amb="group">
           <Doodle kind="doc" size={38} />
@@ -220,8 +240,8 @@ export function RestoreView({ targetSystem }: { targetSystem: SystemInfo | null 
                 : "Choose a .md file exported by DistroMigrator. A dry-run appears before any package manager runs."}
             </p>
           </div>
-          <button className="button button-primary" onClick={handleImport} disabled={importing || installing !== null}>
-            <FileArrowDownIcon size={15} weight="bold" /> {importing ? "Validating…" : document ? "Choose another backup" : "Import Markdown"}
+          <button className="button button-primary" onClick={handleImport} disabled={importing || checkingInstalled || installing !== null}>
+            <FileArrowDownIcon size={15} weight="bold" /> {importing ? "Checking backup and installed apps…" : document ? "Choose another backup" : "Import Markdown"}
           </button>
         </div>
       </LiquidPanel>
@@ -231,7 +251,7 @@ export function RestoreView({ targetSystem }: { targetSystem: SystemInfo | null 
           <div className="restore-summary scroll-settle">
             <div><span>Source packages</span><strong className={importDone ? "is-tally-bump" : ""}>{items.length}</strong></div>
             <div><span>Selected</span><strong className={importDone ? "is-tally-bump" : ""}>{selected.size}</strong></div>
-            <div><span>Target managers</span><strong className={importDone ? "is-tally-bump" : ""}>{new Set(items.map((item) => item.targetManager).filter(Boolean)).size}</strong></div>
+            <div><span>Already installed</span><strong>{items.filter((item) => item.installed === true).length}</strong></div>
             <div><span>Config files</span><strong className={importDone ? "is-tally-bump" : ""}>{document.dotfiles.reduce((count, backup) => count + backup.entries.length, 0)}</strong></div>
           </div>
           {warnings.length > 0 && (
@@ -254,6 +274,7 @@ export function RestoreView({ targetSystem }: { targetSystem: SystemInfo | null 
                 <h3>Package mapping</h3>
               </div>
               <div className="restore-preview-marks">
+                <button className="button button-small" type="button" onClick={() => void refreshInstalled()} disabled={!isNative || checkingInstalled || installing !== null || importing}><ArrowClockwiseIcon size={14} /> {checkingInstalled ? "Checking…" : "Check installed apps"}</button>
                 {document && <CompleteCheck on={importDone} />}
                 {document && <span className={`complete-stamp${importDone ? " is-shown" : ""}`}>validated</span>}
                 <CheckCircleIcon size={22} weight="bold" />
@@ -280,7 +301,7 @@ export function RestoreView({ targetSystem }: { targetSystem: SystemInfo | null 
                           ref={(node) => { installButtons.current[manager] = node; }}
                           className={`button button-small button-primary${doneManagers.has(manager) && installDone ? " is-button-done" : ""}${importDone ? " is-focus-ring" : ""}`}
                           onClick={() => installGroup(manager)}
-                          disabled={!isNative || installing !== null || !group.some((item) => selected.has(itemKey(item)))}
+                          disabled={!isNative || checkingInstalled || installing !== null || !group.some((item) => item.installed !== true && selected.has(itemKey(item)))}
                         >
                           <ArrowRightIcon size={13} weight="bold" />
                           {installing === manager ? "Installing…" : isNative ? `Install with ${manager}` : "Desktop app required"}
@@ -292,11 +313,11 @@ export function RestoreView({ targetSystem }: { targetSystem: SystemInfo | null 
                         const key = itemKey(item);
                         const checked = selected.has(key);
                         return (
-                          <label className={`restore-item ${!item.supported ? "is-unsupported" : ""}`} key={key} data-list-item>
+                          <label className={`restore-item ${!item.supported ? "is-unsupported" : ""} ${item.installed === true ? "is-installed" : ""}`} key={key} data-list-item>
                             <input
                               type="checkbox"
                               checked={checked}
-                              disabled={!item.supported}
+                              disabled={!item.supported || item.installed === true || installing !== null || checkingInstalled}
                               onChange={() => toggle(item)}
                             />
                             <span className="custom-check">{checked && <CheckCircleIcon size={13} weight="bold" />}</span>
@@ -308,6 +329,9 @@ export function RestoreView({ targetSystem }: { targetSystem: SystemInfo | null 
                               </span>
                               <span className="restore-warning">
                                 {item.warning ?? "Name retained; the package manager checks availability at install."}
+                              </span>
+                              <span className={`restore-install-status ${item.installed === true ? "is-installed" : ""}`}>
+                                {item.installed === true ? "✓ Already installed — skipped" : item.installed === false ? "Not detected in current inventory" : "Installation status not verified"}
                               </span>
                             </span>
                           </label>

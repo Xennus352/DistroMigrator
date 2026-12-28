@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "DistroMigrator",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "identifier": "com.itlens.distromigrator",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -28,6 +28,33 @@
     "active": true,
     "createUpdaterArtifacts": true,
     "targets": "all",
+    "publisher": "Xennus352",
+    "homepage": "https://distro-migrator.vercel.app",
+    "license": "Apache-2.0",
+    "licenseFile": "../LICENSE",
+    "category": "Utility",
+    "shortDescription": "Back up and restore your applications and configuration",
+    "longDescription": "DistroMigrator helps you move your setup between Windows and Linux computers. Create a portable Markdown backup, compare packages with the destination computer, and review installation commands before restoring. Configuration files can be extracted separately for review.",
+    "linux": {
+      "deb": {
+        "desktopTemplate": "linux/DistroMigrator.desktop.hbs",
+        "postInstallScript": "linux/refresh-desktop.sh",
+        "postRemoveScript": "linux/refresh-desktop.sh",
+        "files": {
+          "/usr/share/metainfo/com.itlens.distromigrator.metainfo.xml": "linux/com.itlens.distromigrator.metainfo.xml",
+          "/usr/share/icons/hicolor/512x512/apps/distromigrator.png": "icons/icon.png"
+        }
+      },
+      "rpm": {
+        "desktopTemplate": "linux/DistroMigrator.desktop.hbs",
+        "postInstallScript": "linux/refresh-desktop.sh",
+        "postRemoveScript": "linux/refresh-desktop.sh",
+        "files": {
+          "/usr/share/metainfo/com.itlens.distromigrator.metainfo.xml": "linux/com.itlens.distromigrator.metainfo.xml",
+          "/usr/share/icons/hicolor/512x512/apps/distromigrator.png": "icons/icon.png"
+        }
+      }
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

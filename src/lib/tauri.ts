@@ -310,7 +310,8 @@ export async function prepareRestore(
           sourceManager: group.manager,
           targetManager: supported ? group.manager : "",
           supported,
-          selected: supported,
+          selected: false,
+          installed: null,
           warning: supported ? null : "This manager is unavailable in the browser preview.",
         };
       }),

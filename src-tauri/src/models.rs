@@ -110,6 +110,7 @@ pub struct RestoreItem {
     pub target_manager: String,
     pub supported: bool,
     pub selected: bool,
+    pub installed: Option<bool>,
     pub warning: Option<String>,
 }
 

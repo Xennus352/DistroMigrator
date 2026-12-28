@@ -149,11 +149,15 @@ async fn extract_configuration(
 }
 
 #[tauri::command]
-fn prepare_restore_preview(
+async fn prepare_restore_preview(
     document: BackupDocument,
     target_system: SystemInfo,
 ) -> Result<RestorePreview, String> {
-    Ok(prepare_restore(&document, &target_system))
+    let mut preview = prepare_restore(&document, &target_system);
+    let host = detect_system().await;
+    let (packages, warnings) = packages::scan_installed_packages(&host).await;
+    restore::mark_installed(&mut preview, &packages, warnings);
+    Ok(preview)
 }
 
 #[tauri::command]

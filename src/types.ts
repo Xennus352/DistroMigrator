@@ -120,6 +120,7 @@ export type RestoreItem = {
   targetManager: string;
   supported: boolean;
   selected: boolean;
+  installed: boolean | null;
   warning: string | null;
 };
 

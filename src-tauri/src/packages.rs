@@ -362,6 +362,54 @@ pub(crate) fn scan_slackware_database(path: &Path) -> Result<Vec<PackageRecord>,
     Ok(packages)
 }
 
+pub async fn scan_installed_packages(system: &SystemInfo) -> (Vec<PackageRecord>, Vec<String>) {
+    let (mut packages, mut warnings) = scan_packages(system).await;
+    let family = system
+        .distro
+        .as_ref()
+        .map(|distro| distro.family.as_str())
+        .unwrap_or("");
+    // Backups keep explicit packages; restore must also recognise dependencies
+    // that are already installed on the destination.
+    let command: Option<(&str, &[&str], &str)> = match family {
+        "debian" => Some((
+            "dpkg-query",
+            &["-W", "-f=${binary:Package}\\t${db:Status-Status}\\n"],
+            "apt",
+        )),
+        "arch" => Some(("pacman", &["-Qq"], "pacman")),
+        "fedora" => Some(("rpm", &["-qa", "--qf", "%{NAME}\\n"], "dnf")),
+        "suse" => Some(("rpm", &["-qa", "--qf", "%{NAME}\\n"], "zypper")),
+        "alpine" => Some(("apk", &["info"], "apk")),
+        _ => None,
+    };
+    if let Some((executable, args, manager)) = command {
+        match read_command(executable, args).await {
+            Ok(output) => {
+                let names = if manager == "apt" {
+                    installed_dpkg_names(&output)
+                } else {
+                    output.lines().map(ToOwned::to_owned).collect()
+                };
+                packages.extend(records(manager, names));
+            }
+            Err(error) => warnings.push(format!("Installed package inventory failed: {error}")),
+        }
+    }
+    (packages, warnings)
+}
+
+fn installed_dpkg_names(output: &str) -> Vec<String> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let (name, status) = line.split_once('\t')?;
+            (status.trim() == "installed")
+                .then(|| name.split(':').next().unwrap_or(name).to_string())
+        })
+        .collect()
+}
+
 pub async fn scan_packages(system: &SystemInfo) -> (Vec<PackageRecord>, Vec<String>) {
     let mut result = Vec::new();
     let mut warnings = Vec::new();
@@ -763,9 +811,19 @@ pub fn discover_config_paths(package_names: &[String], tool_ids: &[String]) -> V
 #[cfg(test)]
 mod tests {
     use super::{
-        parse_apk_world, parse_gentoo_world, parse_nix_profile, parse_winget_export,
-        parse_xbps_manual, parse_zypper_explicit,
+        installed_dpkg_names, parse_apk_world, parse_gentoo_world, parse_nix_profile,
+        parse_winget_export, parse_xbps_manual, parse_zypper_explicit,
     };
+
+    #[test]
+    fn dpkg_inventory_excludes_removed_or_incomplete_packages() {
+        assert_eq!(
+            installed_dpkg_names(
+                "git\tinstalled\nlibssl3:amd64\tinstalled\nold-app\tconfig-files\nbroken\tunpacked\n"
+            ),
+            ["git", "libssl3"]
+        );
+    }
 
     #[test]
     fn winget_export_uses_package_identifiers_from_the_winget_source() {
