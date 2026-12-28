@@ -6,6 +6,7 @@
 .git-env.sh
 .env
 .env.*
+.release-keys/
 
 # Dependencies and generated builds
 node_modules/

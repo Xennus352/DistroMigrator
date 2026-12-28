@@ -44,9 +44,11 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEIwNUI1MkU2NEJGMjUwRDkKUldUWlVQSkw1bEpic0xXN1FrcmwxcllCRzV6WmU0MWpCSzQzemc5Rkx0VkM0SGdDT2NjbDRwVTgK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDcyMENDQzY0MjMxQTU1RDMKUldUVFZSb2paTXdNY28zN09JQ2RvcFJtUXdWdDlGNGs1enVxcmMzdHpUVHNOM29vR0FlODg1Mm0K",
       "requireSignedVersion": true,
-      "endpoints": ["https://github.com/Xennus352/DistroMigrator/releases/latest/download/latest.json"]
+      "endpoints": [
+        "https://github.com/Xennus352/DistroMigrator/releases/latest/download/latest.json"
+      ]
     }
   }
 }
