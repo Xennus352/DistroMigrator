@@ -109,6 +109,14 @@ the Panel's release API adds Windows and Linux installers only after a GitHub
 release is published with SHA-256 digests or `CHECKSUMS.txt`. See
 [`RELEASING.md`](RELEASING.md) for the publication and verification steps.
 
+Settings reads the Panel's public `/api/desktop` endpoint for the latest
+published release, the number of managed downloads, and a short message that
+the Panel administrator can edit in `/portal` under page `desktop`. Settings
+also opens the Panel's releases, guides, and community pages in the system
+browser. The Appwrite API key stays on the Panel server. The desktop app does
+not send backups, inventory, or activity logs to the Panel. Installation still
+uses the signed Tauri updater manifest from GitHub Releases.
+
 The active bundle targets can be narrowed in `src-tauri/tauri.conf.json`.
 
 ### Uninstall on Windows

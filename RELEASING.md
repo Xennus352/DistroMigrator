@@ -4,6 +4,16 @@ The desktop app checks the latest published release of `Xennus352/DistroMigrator
 
 ## Before a release
 
+After committing the app changes and workflow files, run from the repository:
+
+```bash
+bash scripts/release-all.sh
+```
+
+The script checks matching versions in `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`, verifies GitHub CLI login and the updater signing secret, pushes the current branch and a new version tag, then dispatches the release workflow. Existing tags are rejected. If dispatch fails after the tag was pushed, retry with `gh workflow run release.yml --ref vX.Y.Z -f tag=vX.Y.Z`.
+
+Outputs target x64 Windows (EXE/MSI) and x64 Linux (DEB/RPM/AppImage). Debian/Ubuntu families use DEB, Fedora/openSUSE families use RPM, and compatible other Linux distributions can use AppImage. These packages still need testing on the intended hosts. ARM, 32-bit, macOS, Android and iOS are not built by this workflow. Tauri updater artifacts use the signed AppImage and NSIS EXE directly.
+
 1. Run `pnpm install --frozen-lockfile`, `pnpm build`, and the validation commands in `README.md`. Resolve CI failures on both Linux and Windows. The native build jobs must produce AppImage, DEB, RPM, NSIS EXE and MSI packages.
 2. Keep the updater private key in secure storage outside Git. Set its full contents as the Actions secret `TAURI_SIGNING_PRIVATE_KEY`. Set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` only if the key is encrypted. A lost private key means existing installations cannot verify future automatic updates with the configured public key.
 3. Set the same version in `package.json` and `src-tauri/tauri.conf.json`, commit it, and push a matching `vX.Y.Z` tag.

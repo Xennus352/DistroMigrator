@@ -11,9 +11,15 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: desktop-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
 jobs:
   validation:
     uses: ./.github/workflows/validate.yml
+    with:
+      ref: ${{ inputs.tag }}
 
   linux:
     needs: validation

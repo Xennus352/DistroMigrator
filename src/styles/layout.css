@@ -1310,6 +1310,23 @@
   align-items: flex-start;
 }
 
+.settings-panel-links > .liquid-panel-inner > .settings-section-top {
+  display: flex;
+  grid-template-columns: none;
+  align-items: center;
+}
+
+.settings-panel-links .settings-panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.settings-panel-links .settings-panel-actions .button {
+  white-space: nowrap;
+}
+
 .settings-motion-switch {
   flex: 0 0 auto;
   flex-wrap: wrap;

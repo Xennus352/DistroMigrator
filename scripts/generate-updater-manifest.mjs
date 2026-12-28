@@ -1,5 +1,5 @@
 import { readFile, readdir, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 
 const [directory, tag, repository = "Xennus352/DistroMigrator"] = process.argv.slice(2);
 if (!directory || !tag || !repository.includes("/")) {
@@ -14,8 +14,8 @@ function findSignedBundle(pattern, label) {
   return matches[0];
 }
 
-const linuxBundle = findSignedBundle(/\.AppImage\.tar\.gz$/i, "Linux AppImage");
-const windowsBundle = findSignedBundle(/\.nsis\.zip$/i, "Windows NSIS");
+const linuxBundle = findSignedBundle(/\.AppImage$/i, "Linux AppImage");
+const windowsBundle = findSignedBundle(/-setup\.exe$/i, "Windows NSIS");
 async function platformEntry(file) {
   return {
     url: `https://github.com/${repository}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(file)}`,

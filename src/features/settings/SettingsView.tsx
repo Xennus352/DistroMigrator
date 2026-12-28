@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowClockwiseIcon, ArrowDownIcon, CheckCircleIcon, DownloadSimpleIcon, FileMdIcon, ShieldCheckIcon, TrashIcon } from "@phosphor-icons/react";
 import type { SystemInfo } from "../../types";
 import type { useUpdater } from "../../hooks/useUpdater";
@@ -11,6 +11,7 @@ import { useStaggerIn } from "../motion/useStaggerIn";
 import { Doodle, Person } from "../../figures/Figure";
 import { useMotion, type MotionLevel } from "../../motion/MotionProvider";
 import { CompleteCheck, useKeyedOneShot } from "../../motion/useCompletion";
+import { fetchPanelInfo, openPanelPage, type PanelInfo } from "../../lib/panel";
 
 type Updater = ReturnType<typeof useUpdater>;
 
@@ -25,6 +26,23 @@ export function SettingsView({ system, onRescan, updater, requirements, activiti
   const [uninstallError, setUninstallError] = useState<string | null>(null);
   const [exportingLog, setExportingLog] = useState(false);
   const [logMessage, setLogMessage] = useState<string | null>(null);
+  const [panelInfo, setPanelInfo] = useState<PanelInfo | null>(null);
+  const [panelError, setPanelError] = useState<string | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      setPanelError("Dashboard news is temporarily unavailable.");
+      controller.abort();
+    }, 8000);
+    void fetchPanelInfo(controller.signal)
+      .then(setPanelInfo)
+      .catch(() => { if (!controller.signal.aborted) setPanelError("Dashboard news is temporarily unavailable."); })
+      .finally(() => window.clearTimeout(timeout));
+    return () => { controller.abort(); window.clearTimeout(timeout); };
+  }, []);
+  const openPage = (page: "releases" | "guides" | "community") => {
+    void openPanelPage(page).catch(() => setPanelError("Could not open the dashboard in your browser."));
+  };
   const windowsApp = isNative && (system?.os === "Windows" || /Win/i.test(navigator.platform));
   const uninstallBusy = uninstalling || requirements.installing !== null || requirements.installingAll || updater.status === "downloading";
   const handleUninstall = async () => {
@@ -100,6 +118,25 @@ export function SettingsView({ system, onRescan, updater, requirements, activiti
         </div>
         {status === "downloading" && <div className="settings-update-progress" role="progressbar" aria-valuenow={percent ?? undefined} aria-valuemin={0} aria-valuemax={100} aria-label="Update download progress" data-phase={updatePhase}><span style={{ width: `${percent ?? 30}%` }} className={`${percent === null ? "is-indeterminate" : ""}${percent === 100 ? " is-finished" : ""}`} /></div>}
         {error && <p className="settings-update-error" data-phase={updatePhase} role="alert">{error}</p>}
+      </LiquidPanel>
+
+      <LiquidPanel className="settings-info-panel settings-panel-links" accent="mint">
+        <div className="settings-section-top">
+          <div>
+            <span className="section-kicker">DistroMigrator dashboard</span>
+            <h3>{panelInfo?.message?.title || "Releases and support"}</h3>
+            <p>{panelInfo?.message?.intro || "Find release downloads, migration guides, and community support on the dashboard."}</p>
+            {panelInfo?.release && <p className="settings-release-notes">Latest published release: v{panelInfo.release.version} · {panelInfo.release.channel}{panelInfo.release.publishedAt ? ` · ${panelInfo.release.publishedAt}` : ""}. Use the signed updater above to install updates.</p>}
+            {panelInfo && panelInfo.managedDownloadCount > 0 && <p className="settings-release-notes">{panelInfo.managedDownloadCount} dashboard download{panelInfo.managedDownloadCount === 1 ? "" : "s"} available.</p>}
+            {panelInfo && !panelInfo.contentAvailable && <p className="settings-release-notes">Dashboard news is temporarily unavailable.</p>}
+            {panelError && <p className="settings-update-error" role="status">{panelError}</p>}
+          </div>
+          <div className="settings-panel-actions">
+            <button className="button button-quiet" onClick={() => openPage("releases")}>Releases ↗</button>
+            <button className="button button-quiet" onClick={() => openPage("guides")}>Guides ↗</button>
+            <button className="button button-quiet" onClick={() => openPage("community")}>Community ↗</button>
+          </div>
+        </div>
       </LiquidPanel>
 
       <LiquidPanel className="settings-motion-panel" accent="violet">
