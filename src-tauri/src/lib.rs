@@ -8,6 +8,7 @@ mod packages;
 mod process;
 mod requirements;
 mod restore;
+mod support;
 mod system;
 mod uninstall;
 mod updates;
@@ -211,7 +212,6 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(tauri_plugin_liquid_glass::init());
     builder
-        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(UpdateSession::default())
@@ -239,6 +239,7 @@ pub fn run() {
             check_for_update,
             download_update,
             restart_to_update,
+            support::open_support_page,
             uninstall::uninstall_application
         ])
         .run(tauri::generate_context!())

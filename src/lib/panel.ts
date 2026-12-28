@@ -1,4 +1,4 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { invoke } from "@tauri-apps/api/core";
 import { isNative } from "./tauri";
 
 export const PANEL_ORIGIN = "https://distro-migrator.vercel.app";
@@ -39,6 +39,6 @@ export async function fetchPanelInfo(signal?: AbortSignal): Promise<PanelInfo> {
 
 export async function openPanelPage(page: keyof typeof panelPaths): Promise<void> {
   const url = `${PANEL_ORIGIN}${panelPaths[page]}`;
-  if (isNative) await openUrl(url);
+  if (isNative) await invoke("open_support_page", { page });
   else window.open(url, "_blank", "noopener,noreferrer");
 }

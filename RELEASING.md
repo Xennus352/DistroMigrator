@@ -23,6 +23,8 @@ Outputs target x64 Windows (EXE/MSI) and x64 Linux (DEB/RPM/AppImage). Debian/Ub
 
 The release job has not been verified end to end in this workspace. Do not treat a passing compile as an installed-app test.
 
+The `v0.1.0` attempt passed native validation on Windows and Linux but failed its dependency audit before packaging. The next version is `v0.1.1`: its lockfile updates `serde_json` to 1.0.157 and removes the opener plugin's `zbus` dependency. Dashboard links use a native command restricted to the three known support pages. Run `bash scripts/release-all.sh` to start the new version after pushing these changes. The audit and native tests remain required in CI.
+
 ## Verify publication
 
 1. Check that the published release contains nonempty AppImage, DEB, RPM, NSIS EXE, MSI, signed updater files, `latest.json`, and `CHECKSUMS.txt`.

@@ -1,6 +1,6 @@
 [package]
 name = "distromigrator"
-version = "0.1.0"
+version = "0.1.1"
 description = "Cross-platform package, runtime, and configuration migrator"
 authors = ["Xennus352"]
 edition = "2024"
@@ -19,11 +19,11 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
-tauri-plugin-opener = "2"
+open = { version = "5", features = ["shellexecute-on-windows"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2.14.1"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = "1.0.157"
 tokio = { version = "1", features = ["process", "io-util", "time", "rt-multi-thread", "macros", "sync"] }
 futures = "0.3"
 chrono = { version = "0.4", features = ["serde"] }
