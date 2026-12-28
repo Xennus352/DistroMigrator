@@ -10,6 +10,8 @@ After committing the app changes and workflow files, run from the repository:
 bash scripts/release-all.sh
 ```
 
+For the initial release, the dedicated private key is stored locally at `.release-keys/distromigrator.key` with restricted file permissions and is ignored by Git. Back it up securely. `bash scripts/finish-release.sh` uploads this key through the GitHub CLI, configures the empty key password, tests and pushes the sibling Panel repository, then runs the desktop release launcher. It requires access to both repositories. Never commit the private key.
+
 The script checks matching versions in `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`, verifies GitHub CLI login and the updater signing secret, pushes the current branch and a new version tag, then dispatches the release workflow. Existing tags are rejected. If dispatch fails after the tag was pushed, retry with `gh workflow run release.yml --ref vX.Y.Z -f tag=vX.Y.Z`.
 
 Outputs target x64 Windows (EXE/MSI) and x64 Linux (DEB/RPM/AppImage). Debian/Ubuntu families use DEB, Fedora/openSUSE families use RPM, and compatible other Linux distributions can use AppImage. These packages still need testing on the intended hosts. ARM, 32-bit, macOS, Android and iOS are not built by this workflow. Tauri updater artifacts use the signed AppImage and NSIS EXE directly.
