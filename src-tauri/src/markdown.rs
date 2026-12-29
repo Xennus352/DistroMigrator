@@ -56,13 +56,17 @@ fn human_package_lines(groups: &[BackupPackageGroup]) -> String {
     groups
         .iter()
         .map(|group| {
-            let names = group
-                .packages
-                .iter()
-                .map(|package| package.name.replace("<!--", "&lt;!--"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            format!("### {}\n\n{names}\n", group.manager)
+            let mut section = format!("### {}\n\n| Package | Version |\n| --- | --- |\n", group.manager);
+            for package in &group.packages {
+                let name = package.name.replace("<!--", "&lt;!--").replace('|', "\\|");
+                let ver = if package.version.trim().is_empty() {
+                    "—".to_string()
+                } else {
+                    package.version.replace("<!--", "&lt;!--").replace('|', "\\|")
+                };
+                section.push_str(&format!("| {name} | {ver} |\n"));
+            }
+            section
         })
         .collect::<Vec<_>>()
         .join("\n")

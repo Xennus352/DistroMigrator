@@ -122,6 +122,28 @@ export type RestoreItem = {
   selected: boolean;
   installed: boolean | null;
   warning: string | null;
+  importedVersion: string;
+  installedVersion: string | null;
+  latestVersion: string | null;
+  updateAvailable: boolean;
+  resolutionStatus: "available" | "convertible" | "unavailable" | string;
+  exclusiveOs: string | null;
+};
+
+export type AppBuildInfo = {
+  version: string;
+  packageFormat: string;
+  targetOs: string;
+  targetArch: string;
+  buildProfile: string;
+  uninstallSupported: boolean;
+  uninstallHint: string;
+};
+
+export type PackageInstallSpec = {
+  name: string;
+  version?: string | null;
+  useLatest?: boolean;
 };
 
 export type RestorePreview = {
@@ -140,6 +162,7 @@ export type InstallRequest = {
   jobId: string;
   manager: string;
   packages: string[];
+  packageSpecs?: PackageInstallSpec[];
 };
 
 export type InstallProgress = {

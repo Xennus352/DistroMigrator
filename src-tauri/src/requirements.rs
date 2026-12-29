@@ -523,6 +523,34 @@ async fn linux_requirements() -> Vec<RequirementInfo> {
         auto_install: false,
     });
 
+    let pkexec = probe_version("pkexec", &["--version"]).await;
+    requirements.push(RequirementInfo {
+        id: "pkexec".into(),
+        name: "Polkit (pkexec)".into(),
+        category: "runtime".into(),
+        required: true,
+        installed: pkexec.is_some(),
+        version: pkexec.unwrap_or_default(),
+        detail: "Required to authorize system package installations (apt, pacman, dnf) safely without running the app as root.".into(),
+        installable: false,
+        install_hint: "Install polkit / policykit-1 from your distribution's package manager.".into(),
+        auto_install: false,
+    });
+
+    let curl = probe_version("curl", &["--version"]).await;
+    requirements.push(RequirementInfo {
+        id: "curl".into(),
+        name: "cURL".into(),
+        category: "runtime".into(),
+        required: false,
+        installed: curl.is_some(),
+        version: curl.unwrap_or_default(),
+        detail: "Enables optional online cross-OS package mapping (Repology) fallback during restore.".into(),
+        installable: false,
+        install_hint: "Install curl from your distribution's package manager to enable online cross-OS fallback.".into(),
+        auto_install: false,
+    });
+
     requirements
 }
 

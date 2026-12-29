@@ -8,8 +8,10 @@ import {
 import type { RequirementsState } from "../../hooks/useRequirements";
 import { LiquidPanel } from "../liquid-edges/LiquidPanel";
 import { useStaggerIn } from "../motion/useStaggerIn";
+import { useI18n } from "../../i18n/I18nContext";
 
 export function RequirementsPanel({ requirements }: { requirements: RequirementsState }) {
+  const { t } = useI18n();
   const {
     requirements: items,
     loading,
@@ -17,8 +19,6 @@ export function RequirementsPanel({ requirements }: { requirements: Requirements
     installingAll,
     error,
     lastResult,
-    autoInstall,
-    setAutoInstall,
     refresh,
     installOne,
     installAll,
@@ -40,28 +40,29 @@ export function RequirementsPanel({ requirements }: { requirements: Requirements
     <LiquidPanel className="settings-requirements-panel" accent="cyan">
       <div className="settings-section-top" data-enter>
         <div>
-          <span className="section-kicker">Setup</span>
+          <span className="section-kicker">{t("Setup")}</span>
           <h3>
-            Requirements <span>{items.length ? `${ready} of ${items.length} ready` : "checking"}</span>
+            {t("Requirements")} <span>{items.length ? `${ready} of ${items.length} ready` : "checking"}</span>
           </h3>
         </div>
         <div className="settings-requirement-actions">
           {missing.length > 0 && (
             <button className="button button-primary" onClick={() => void installAll()} disabled={busy}>
               <DownloadSimpleIcon size={16} />
-              {installingAll ? "Installing…" : `Install ${missing.length} missing`}
+              {installingAll ? t("Installing…") : `Install ${missing.length} missing`}
             </button>
           )}
           <button className="button button-quiet" onClick={() => void refresh()} disabled={loading || busy}>
             <ArrowClockwiseIcon size={16} className={loading ? "is-spinning" : ""} />
-            Rescan
+            {t("Rescan")}
           </button>
         </div>
       </div>
 
       <p className="settings-requirements-intro" data-enter>
-        DistroMigrator uses these runtimes and package managers to scan and install packages. Setup only
-        installs missing tools; it never removes existing applications or overwrites your configuration files.
+        DistroMigrator uses these runtimes and package managers to scan, map cross-OS packages, and
+        install packages. Setup only installs missing tools; it never removes existing applications or
+        overwrites your configuration files.
       </p>
 
       <div
@@ -83,7 +84,7 @@ export function RequirementsPanel({ requirements }: { requirements: Requirements
             <div className="settings-requirement-copy">
               <strong>
                 {item.name}
-                {item.required && <em>Required</em>}
+                {item.required && <em>{t("Required")}</em>}
               </strong>
               <small>
                 {item.installed ? item.version || "Installed and ready" : item.detail}
@@ -97,11 +98,11 @@ export function RequirementsPanel({ requirements }: { requirements: Requirements
                 disabled={busy}
                 title={item.installHint}
               >
-                {installing === item.id ? "Installing…" : "Install"}
+                {installing === item.id ? t("Installing…") : t("Install")}
               </button>
             ) : (
               <span className="settings-requirement-state">
-                {item.installed ? "Ready" : item.installable ? "Optional" : "Manual"}
+                {item.installed ? t("Ready") : item.installable ? t("Optional") : t("Manual")}
               </span>
             )}
           </div>
@@ -123,18 +124,6 @@ export function RequirementsPanel({ requirements }: { requirements: Requirements
           )
         )}
       </div>
-
-      <label className="settings-requirement-toggle" data-enter>
-        <input
-          type="checkbox"
-          checked={autoInstall}
-          onChange={(event) => setAutoInstall(event.target.checked)}
-        />
-        <span>
-          Install safe user-level requirements automatically on launch (WinGet and Scoop). Administrator-level
-          tools such as Chocolatey, Flatpak, and Snap always ask first.
-        </span>
-      </label>
 
       {lastResult && (
         <p

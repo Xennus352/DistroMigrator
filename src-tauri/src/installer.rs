@@ -8,7 +8,7 @@ use std::{
 };
 
 use tauri::Emitter;
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::AsyncReadExt;
 use tokio::sync::Mutex;
 
 #[derive(Default)]
@@ -48,9 +48,18 @@ impl InstallCoordinator {
 #[cfg(unix)]
 use crate::system::command_exists;
 use crate::{
-    models::{CommandPreview, InstallProgress, InstallRequest, InstallSummary},
+    models::{CommandPreview, InstallProgress, InstallRequest, InstallSummary, PackageInstallSpec},
     system::resolve_executable,
 };
+
+fn valid_version(version: &str) -> bool {
+    !version.is_empty()
+        && !version.starts_with('-')
+        && version.len() <= 128
+        && version.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+' | ':' | '~')
+        })
+}
 
 fn valid_package_name(name: &str) -> bool {
     !name.is_empty()
@@ -427,13 +436,186 @@ fn executable_for(manager: &str, args: &[String]) -> (String, Vec<String>) {
         return ("pkexec".into(), args);
     }
 
+    // AUR helpers (yay/paru) must run as a regular user for makepkg, but need pkexec
+    // for their final pacman -U privilege step since GUI installs have no TTY for sudo.
+    #[cfg(unix)]
+    if matches!(manager, "yay" | "paru") && !running_as_root() && command_exists("pkexec") {
+        args.push("--sudo".into());
+        args.push("pkexec".into());
+        if manager == "yay" {
+            args.push("--sudoflags".into());
+            args.push(String::new());
+        }
+    }
+
     let _ = &mut args;
     (executable, args)
+}
+
+fn command_plan_with_specs(
+    manager: &str,
+    packages: &[String],
+    specs: &[PackageInstallSpec],
+) -> Result<Vec<Vec<String>>, String> {
+    if specs.is_empty() {
+        return command_plan(manager, packages);
+    }
+    let spec_map: std::collections::HashMap<&str, &PackageInstallSpec> = specs
+        .iter()
+        .map(|spec| (spec.name.as_str(), spec))
+        .collect();
+    let pinned_version = |pkg: &str| -> Option<String> {
+        let spec = spec_map.get(pkg)?;
+        if spec.use_latest {
+            return None;
+        }
+        spec.version
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| valid_version(v))
+            .map(ToOwned::to_owned)
+    };
+    let any_upgrade = specs.iter().any(|s| s.use_latest);
+
+    let mut plan = Vec::new();
+    match manager {
+        "apt" => {
+            let mut args = vec!["install".into(), "-y".into()];
+            for pkg in packages {
+                if let Some(ver) = pinned_version(pkg) {
+                    args.push(format!("{pkg}={ver}"));
+                } else {
+                    args.push(pkg.clone());
+                }
+            }
+            plan.push(args);
+        }
+        "dnf" => {
+            let mut args = vec!["install".into(), "-y".into()];
+            for pkg in packages {
+                if let Some(ver) = pinned_version(pkg) {
+                    args.push(format!("{pkg}-{ver}"));
+                } else {
+                    args.push(pkg.clone());
+                }
+            }
+            plan.push(args);
+        }
+        "zypper" => {
+            let mut args = vec!["--non-interactive".into(), "install".into()];
+            for pkg in packages {
+                if let Some(ver) = pinned_version(pkg) {
+                    args.push(format!("{pkg}={ver}"));
+                } else {
+                    args.push(pkg.clone());
+                }
+            }
+            plan.push(args);
+        }
+        "pacman" | "yay" | "paru" => {
+            let mut args = vec!["-S".into()];
+            if !any_upgrade {
+                args.push("--needed".into());
+            }
+            args.push("--noconfirm".into());
+            args.extend(packages.iter().cloned());
+            plan.push(args);
+        }
+        "winget" => {
+            for pkg in packages {
+                let mut args = vec![
+                    "install".into(),
+                    "--id".into(),
+                    pkg.clone(),
+                    "--exact".into(),
+                    "--source".into(),
+                    "winget".into(),
+                ];
+                if let Some(ver) = pinned_version(pkg) {
+                    args.push("--version".into());
+                    args.push(ver);
+                }
+                args.extend([
+                    "--accept-source-agreements".into(),
+                    "--accept-package-agreements".into(),
+                    "--disable-interactivity".into(),
+                ]);
+                plan.push(args);
+            }
+        }
+        "choco" => {
+            for pkg in packages {
+                let mut args = vec!["install".into(), pkg.clone()];
+                if let Some(ver) = pinned_version(pkg) {
+                    args.push("--version".into());
+                    args.push(ver);
+                }
+                args.push("-y".into());
+                plan.push(args);
+            }
+        }
+        "cargo" => {
+            for pkg in packages {
+                let mut args = vec!["install".into(), pkg.clone()];
+                if let Some(ver) = pinned_version(pkg) {
+                    args.push("--version".into());
+                    args.push(ver);
+                }
+                plan.push(args);
+            }
+        }
+        "npm" => {
+            for pkg in packages {
+                let target = match pinned_version(pkg) {
+                    Some(ver) => format!("{pkg}@{ver}"),
+                    None => pkg.clone(),
+                };
+                plan.push(vec!["install".into(), "--global".into(), target]);
+            }
+        }
+        "pnpm" => {
+            for pkg in packages {
+                let target = match pinned_version(pkg) {
+                    Some(ver) => format!("{pkg}@{ver}"),
+                    None => pkg.clone(),
+                };
+                plan.push(vec!["add".into(), "--global".into(), target]);
+            }
+        }
+        "pipx" => {
+            for pkg in packages {
+                let target = match pinned_version(pkg) {
+                    Some(ver) => format!("{pkg}=={ver}"),
+                    None => pkg.clone(),
+                };
+                plan.push(vec!["install".into(), target]);
+            }
+        }
+        "uv" => {
+            for pkg in packages {
+                let target = match pinned_version(pkg) {
+                    Some(ver) => format!("{pkg}=={ver}"),
+                    None => pkg.clone(),
+                };
+                plan.push(vec!["tool".into(), "install".into(), target]);
+            }
+        }
+        _ => return command_plan(manager, packages),
+    }
+    Ok(plan)
 }
 
 pub fn preview_package_install(
     manager: &str,
     packages: &[String],
+) -> Result<Vec<CommandPreview>, String> {
+    preview_package_install_with_specs(manager, packages, &[])
+}
+
+pub fn preview_package_install_with_specs(
+    manager: &str,
+    packages: &[String],
+    specs: &[PackageInstallSpec],
 ) -> Result<Vec<CommandPreview>, String> {
     if packages.is_empty() || packages.len() > 100 {
         return Err("Select between 1 and 100 packages before previewing an install.".into());
@@ -444,7 +626,7 @@ pub fn preview_package_install(
         }
     }
 
-    let previews = command_plan(manager, packages)?
+    let previews = command_plan_with_specs(manager, packages, specs)?
         .into_iter()
         .map(|args| {
             let (executable, args) = executable_for(manager, &args);
@@ -484,7 +666,7 @@ async fn emit_line(
 }
 
 async fn stream_output<R>(
-    reader: R,
+    mut reader: R,
     app: tauri::AppHandle,
     request: InstallRequest,
     package: String,
@@ -493,9 +675,47 @@ async fn stream_output<R>(
 ) where
     R: tokio::io::AsyncRead + Unpin,
 {
-    let mut lines = BufReader::new(reader).lines();
-    while let Ok(Some(line)) = lines.next_line().await {
-        let message = line.trim();
+    let mut chunk = [0u8; 4096];
+    let mut buffer = Vec::<u8>::new();
+    let mut last_cr_emit = Instant::now() - Duration::from_secs(1);
+
+    loop {
+        let Ok(read) = reader.read(&mut chunk).await else {
+            break;
+        };
+        if read == 0 {
+            break;
+        }
+        buffer.extend_from_slice(&chunk[..read]);
+
+        while let Some(pos) = buffer.iter().position(|&b| b == b'\n' || b == b'\r') {
+            let delimiter = buffer[pos];
+            let segment: Vec<u8> = buffer.drain(..=pos).collect();
+            let raw = String::from_utf8_lossy(&segment[..segment.len() - 1]);
+            let message = raw.trim();
+            if message.is_empty() {
+                continue;
+            }
+            if let Ok(mut last) = last_output.lock() {
+                *last = message.chars().take(500).collect();
+            }
+            // Throttle carriage-return progress updates (e.g. curl/pacman/winget bars)
+            if delimiter == b'\r' && last_cr_emit.elapsed() < Duration::from_millis(250) {
+                continue;
+            }
+            if delimiter == b'\r' {
+                last_cr_emit = Instant::now();
+            }
+            emit_line(&app, &request, &package, "running", message, completed).await;
+        }
+        if buffer.len() > 8192 {
+            buffer.clear();
+        }
+    }
+
+    if !buffer.is_empty() {
+        let raw = String::from_utf8_lossy(&buffer);
+        let message = raw.trim();
         if !message.is_empty() {
             if let Ok(mut last) = last_output.lock() {
                 *last = message.chars().take(500).collect();
@@ -545,7 +765,7 @@ pub async fn install_packages(
         return Err("Installing system packages requires Polkit (pkexec) on this machine. Install or enable it, then retry.".into());
     }
 
-    let plan = command_plan(&request.manager, &request.packages)?;
+    let plan = command_plan_with_specs(&request.manager, &request.packages, &request.package_specs)?;
     let plan_length = plan.len();
     let total = request.packages.len() as u32;
     let mut completed = 0;
@@ -873,6 +1093,7 @@ mod tests {
             job_id: "test".into(),
             manager: "apt".into(),
             packages: vec!["git".into(), "curl".into()],
+            package_specs: vec![],
         };
         let partial = super::failed_summary(
             &request,

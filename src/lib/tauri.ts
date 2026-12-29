@@ -2,14 +2,15 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
+  AppBuildInfo,
   BackupDocument,
   BackupHistoryEntry,
   BackupVerification,
-
   CommandPreview,
   InstallProgress,
   InstallRequest,
   InstallSummary,
+  PackageInstallSpec,
   RequirementInfo,
   RequirementInstallResult,
   RestoreItem,
@@ -297,6 +298,7 @@ export async function parseBackup(content: string): Promise<BackupDocument> {
 export async function prepareRestore(
   document: BackupDocument,
   targetSystem: SystemInfo,
+  allowOnlineLookup = false,
 ): Promise<RestorePreview> {
   if (!isNative) {
     const items: RestoreItem[] = document.packageGroups.flatMap((group) =>
@@ -313,27 +315,61 @@ export async function prepareRestore(
           selected: false,
           installed: null,
           warning: supported ? null : "This manager is unavailable in the browser preview.",
+          importedVersion: record.version ?? "",
+          installedVersion: null,
+          latestVersion: null,
+          updateAvailable: false,
+          resolutionStatus: supported ? "available" : "unavailable",
+          exclusiveOs: null,
         };
       }),
     );
     return { items, warnings: [] };
   }
-  return invoke<RestorePreview>("prepare_restore_preview", { document, targetSystem });
+  return invoke<RestorePreview>("prepare_restore_preview", {
+    document,
+    targetSystem,
+    allowOnlineLookup,
+  });
 }
 
 export async function previewInstall(
   manager: string,
   packages: string[],
+  packageSpecs: PackageInstallSpec[] = [],
 ): Promise<CommandPreview[]> {
   if (!isNative) {
-    return packages.map((name) => ({
-      manager,
-      executable: manager,
-      args: ["install", name],
-      display: `${manager} install ${name}`,
-    }));
+    return packages.map((name) => {
+      const spec = packageSpecs.find((s) => s.name === name);
+      const suffix = spec && !spec.useLatest && spec.version ? `=${spec.version}` : "";
+      return {
+        manager,
+        executable: manager,
+        args: ["install", `${name}${suffix}`],
+        display: `${manager} install ${name}${suffix}`,
+      };
+    });
   }
-  return invoke<CommandPreview[]>("preview_package_command", { manager, packages });
+  return invoke<CommandPreview[]>("preview_package_command", {
+    manager,
+    packages,
+    packageSpecs,
+  });
+}
+
+export async function getAppBuildInfo(): Promise<AppBuildInfo> {
+  if (!isNative) {
+    return {
+      version: "0.1.2",
+      packageFormat: "Web Preview",
+      targetOs: "browser",
+      targetArch: "wasm",
+      buildProfile: "preview",
+      uninstallSupported: false,
+      uninstallHint: "Install the desktop app to manage application updates and uninstallation.",
+    };
+  }
+  return invoke<AppBuildInfo>("get_app_build_info");
 }
 
 export async function installPackages(request: InstallRequest): Promise<InstallSummary> {

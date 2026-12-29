@@ -54,22 +54,29 @@ async fn read_command_with_timeout(
 }
 
 fn records(manager: &str, names: Vec<String>) -> Vec<PackageRecord> {
+    records_with_versions(
+        manager,
+        names.into_iter().map(|name| (name, String::new())).collect(),
+    )
+}
+
+fn records_with_versions(manager: &str, entries: Vec<(String, String)>) -> Vec<PackageRecord> {
     let mut seen = HashSet::new();
-    names
+    entries
         .into_iter()
-        .map(|name| name.trim().to_string())
-        .filter(|name| !name.is_empty())
-        .filter(|name| seen.insert(name.clone()))
-        .map(|name| PackageRecord {
+        .map(|(name, version)| (name.trim().to_string(), version.trim().to_string()))
+        .filter(|(name, _)| !name.is_empty())
+        .filter(|(name, _)| seen.insert(name.clone()))
+        .map(|(name, version)| PackageRecord {
             name,
-            version: String::new(),
+            version,
             manager: manager.to_string(),
             explicitly_installed: true,
         })
         .collect()
 }
 
-fn parse_winget_export(output: &str) -> Result<Vec<String>, String> {
+fn parse_winget_export_with_versions(output: &str) -> Result<Vec<(String, String)>, String> {
     let manifest: serde_json::Value =
         serde_json::from_str(output.trim_start_matches('\u{feff}'))
             .map_err(|error| format!("WinGet exported invalid JSON: {error}"))?;
@@ -81,18 +88,35 @@ fn parse_winget_export(output: &str) -> Result<Vec<String>, String> {
         .filter(|source| source["SourceDetails"]["Name"].as_str() == Some("winget"))
         .filter_map(|source| source["Packages"].as_array())
         .flat_map(|packages| packages.iter())
-        .filter_map(|package| package["PackageIdentifier"].as_str())
-        .filter(|id| {
-            !id.is_empty()
-                && id.chars().all(|character| {
+        .filter_map(|package| {
+            let id = package["PackageIdentifier"].as_str()?;
+            if id.is_empty()
+                || !id.chars().all(|character| {
                     character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_' | '+')
                 })
+            {
+                return None;
+            }
+            let version = package["Version"]
+                .as_str()
+                .or_else(|| package["PackageVersion"].as_str())
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+            Some((id.to_owned(), version))
         })
-        .map(ToOwned::to_owned)
         .collect())
 }
 
-pub(crate) async fn scan_winget_packages() -> Result<Vec<String>, String> {
+#[cfg(test)]
+fn parse_winget_export(output: &str) -> Result<Vec<String>, String> {
+    Ok(parse_winget_export_with_versions(output)?
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect())
+}
+
+pub(crate) async fn scan_winget_packages_with_versions() -> Result<Vec<(String, String)>, String> {
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -110,6 +134,7 @@ pub(crate) async fn scan_winget_packages() -> Result<Vec<String>, String> {
             &file,
             "--source",
             "winget",
+            "--include-versions",
             "--accept-source-agreements",
             "--disable-interactivity",
         ],
@@ -121,7 +146,15 @@ pub(crate) async fn scan_winget_packages() -> Result<Vec<String>, String> {
         Err(error) => Err(error),
     };
     let _ = fs::remove_file(&path);
-    parse_winget_export(&contents?)
+    parse_winget_export_with_versions(&contents?)
+}
+
+pub(crate) async fn scan_winget_packages() -> Result<Vec<String>, String> {
+    Ok(scan_winget_packages_with_versions()
+        .await?
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect())
 }
 
 /// Offline inventory when WinGet cannot reach or initialize its source.
@@ -156,12 +189,12 @@ fn parse_windows_inventory(output: &str) -> Result<Vec<PackageRecord>, String> {
         .collect())
 }
 
-fn parse_choco_list(output: &str) -> Vec<String> {
+fn parse_choco_list_with_versions(output: &str) -> Vec<(String, String)> {
     output
         .lines()
         .filter_map(|line| line.split_once('|'))
-        .map(|(name, _)| name.trim().to_string())
-        .filter(|name| !name.is_empty())
+        .map(|(name, version)| (name.trim().to_string(), version.trim().to_string()))
+        .filter(|(name, _)| !name.is_empty())
         .collect()
 }
 
@@ -374,24 +407,31 @@ pub async fn scan_installed_packages(system: &SystemInfo) -> (Vec<PackageRecord>
     let command: Option<(&str, &[&str], &str)> = match family {
         "debian" => Some((
             "dpkg-query",
-            &["-W", "-f=${binary:Package}\\t${db:Status-Status}\\n"],
+            &["-W", "-f=${binary:Package}\\t${Version}\\t${db:Status-Status}\\n"],
             "apt",
         )),
-        "arch" => Some(("pacman", &["-Qq"], "pacman")),
-        "fedora" => Some(("rpm", &["-qa", "--qf", "%{NAME}\\n"], "dnf")),
-        "suse" => Some(("rpm", &["-qa", "--qf", "%{NAME}\\n"], "zypper")),
-        "alpine" => Some(("apk", &["info"], "apk")),
+        "arch" => Some(("pacman", &["-Q"], "pacman")),
+        "fedora" => Some(("rpm", &["-qa", "--qf", "%{NAME}\\t%{VERSION}-%{RELEASE}\\n"], "dnf")),
+        "suse" => Some(("rpm", &["-qa", "--qf", "%{NAME}\\t%{VERSION}-%{RELEASE}\\n"], "zypper")),
+        "alpine" => Some(("apk", &["info", "-v"], "apk")),
         _ => None,
     };
     if let Some((executable, args, manager)) = command {
         match read_command(executable, args).await {
             Ok(output) => {
-                let names = if manager == "apt" {
-                    installed_dpkg_names(&output)
+                let entries = if manager == "apt" {
+                    installed_dpkg_versions(&output)
+                } else if manager == "pacman" {
+                    parse_space_version_lines(&output)
+                } else if matches!(manager, "dnf" | "zypper") {
+                    parse_tab_version_lines(&output)
                 } else {
-                    output.lines().map(ToOwned::to_owned).collect()
+                    output
+                        .lines()
+                        .map(|line| (line.trim().to_string(), String::new()))
+                        .collect()
                 };
-                packages.extend(records(manager, names));
+                packages.extend(records_with_versions(manager, entries));
             }
             Err(error) => warnings.push(format!("Installed package inventory failed: {error}")),
         }
@@ -399,13 +439,59 @@ pub async fn scan_installed_packages(system: &SystemInfo) -> (Vec<PackageRecord>
     (packages, warnings)
 }
 
-fn installed_dpkg_names(output: &str) -> Vec<String> {
+fn installed_dpkg_versions(output: &str) -> Vec<(String, String)> {
     output
         .lines()
         .filter_map(|line| {
-            let (name, status) = line.split_once('\t')?;
-            (status.trim() == "installed")
-                .then(|| name.split(':').next().unwrap_or(name).to_string())
+            let mut parts = line.split('\t');
+            let name = parts.next()?;
+            let second = parts.next()?;
+            let (version, status) = match parts.next() {
+                Some(status) => (second.trim(), status.trim()),
+                None => ("", second.trim()),
+            };
+            (status == "installed").then(|| {
+                (
+                    name.split(':').next().unwrap_or(name).to_string(),
+                    version.to_string(),
+                )
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+fn installed_dpkg_names(output: &str) -> Vec<String> {
+    installed_dpkg_versions(output)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect()
+}
+
+fn parse_space_version_lines(output: &str) -> Vec<(String, String)> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.split_whitespace();
+            let name = parts.next()?.trim();
+            if name.is_empty() {
+                return None;
+            }
+            let version = parts.next().unwrap_or_default().trim();
+            Some((name.to_string(), version.to_string()))
+        })
+        .collect()
+}
+
+fn parse_tab_version_lines(output: &str) -> Vec<(String, String)> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let (name, version) = match line.split_once('\t') {
+                Some((n, v)) => (n.trim(), v.trim()),
+                None => (line.trim(), ""),
+            };
+            (!name.is_empty()).then(|| (name.to_string(), version.to_string()))
         })
         .collect()
 }
@@ -420,8 +506,8 @@ pub async fn scan_packages(system: &SystemInfo) -> (Vec<PackageRecord>, Vec<Stri
             .iter()
             .any(|manager| manager.id == "winget" && manager.available)
         {
-            match scan_winget_packages().await {
-                Ok(names) => result.extend(records("winget", names)),
+            match scan_winget_packages_with_versions().await {
+                Ok(entries) => result.extend(records_with_versions("winget", entries)),
                 Err(error) => warnings.push(format!("WinGet scan failed: {error}")),
             }
         }
@@ -431,7 +517,9 @@ pub async fn scan_packages(system: &SystemInfo) -> (Vec<PackageRecord>, Vec<Stri
             .any(|manager| manager.id == "choco" && manager.available)
         {
             match read_command("choco", &["list", "--limit-output"]).await {
-                Ok(output) => result.extend(records("choco", parse_choco_list(&output))),
+                Ok(output) => {
+                    result.extend(records_with_versions("choco", parse_choco_list_with_versions(&output)))
+                }
                 Err(error) => warnings.push(format!("Chocolatey scan failed: {error}")),
             }
         }
@@ -481,36 +569,52 @@ pub async fn scan_packages(system: &SystemInfo) -> (Vec<PackageRecord>, Vec<Stri
     if native_available {
         match family {
         "arch" => {
-            match read_command("pacman", &["-Qqe"]).await {
-                Ok(output) => result.extend(records(
+            match read_command("pacman", &["-Qe"]).await {
+                Ok(output) => result.extend(records_with_versions(
                     "pacman",
-                    output.lines().map(ToOwned::to_owned).collect(),
+                    parse_space_version_lines(&output),
                 )),
                 Err(error) => warnings.push(format!("Pacman scan failed: {error}")),
             }
         }
         "debian" => {
             match read_command("apt-mark", &["showmanual"]).await {
-                Ok(output) => result.extend(records(
-                    "apt",
-                    output.lines().map(ToOwned::to_owned).collect(),
-                )),
+                Ok(output) => {
+                    let version_map: std::collections::HashMap<String, String> = read_command(
+                        "dpkg-query",
+                        &["-W", "-f=${binary:Package}\\t${Version}\\t${db:Status-Status}\\n"],
+                    )
+                    .await
+                    .map(|raw| installed_dpkg_versions(&raw).into_iter().collect())
+                    .unwrap_or_default();
+                    let entries = output
+                        .lines()
+                        .map(str::trim)
+                        .filter(|line| !line.is_empty())
+                        .map(|name| {
+                            let base = name.split(':').next().unwrap_or(name);
+                            let ver = version_map.get(base).cloned().unwrap_or_default();
+                            (name.to_string(), ver)
+                        })
+                        .collect();
+                    result.extend(records_with_versions("apt", entries));
+                }
                 Err(error) => warnings.push(format!("APT scan failed: {error}")),
             }
         }
         "fedora" => {
-            let query = ["repoquery", "--userinstalled", "-q", "--qf", "%{name}"];
+            let query = ["repoquery", "--userinstalled", "-q", "--qf", "%{name}\\t%{version}-%{release}"];
             if let Ok(output) = read_command("dnf", &query).await {
-                result.extend(records(
+                result.extend(records_with_versions(
                     "dnf",
-                    output.lines().map(ToOwned::to_owned).collect(),
+                    parse_tab_version_lines(&output),
                 ));
             } else if let Ok(output) =
-                read_command("rpm", &["-qa", "--userinstalled", "--qf", "%{name}\\n"]).await
+                read_command("rpm", &["-qa", "--userinstalled", "--qf", "%{name}\\t%{version}-%{release}\\n"]).await
             {
-                result.extend(records(
+                result.extend(records_with_versions(
                     "dnf",
-                    output.lines().map(ToOwned::to_owned).collect(),
+                    parse_tab_version_lines(&output),
                 ));
             } else {
                 warnings.push("DNF scan failed: neither DNF nor RPM returned the user-installed package list.".into());
@@ -577,10 +681,10 @@ pub async fn scan_packages(system: &SystemInfo) -> (Vec<PackageRecord>, Vec<Stri
         .iter()
         .any(|manager| manager.id == "flatpak" && manager.available)
     {
-        match read_command("flatpak", &["list", "--app", "--columns=application"]).await {
-            Ok(output) => result.extend(records(
+        match read_command("flatpak", &["list", "--app", "--columns=application,version"]).await {
+            Ok(output) => result.extend(records_with_versions(
                 "flatpak",
-                output.lines().map(ToOwned::to_owned).collect(),
+                parse_tab_version_lines(&output),
             )),
             Err(error) => warnings.push(format!("Flatpak scan failed: {error}")),
         }
@@ -593,12 +697,17 @@ pub async fn scan_packages(system: &SystemInfo) -> (Vec<PackageRecord>, Vec<Stri
     {
         match read_command("snap", &["list", "--color=false"]).await {
             Ok(output) => {
-                let names = output
+                let entries = output
                     .lines()
                     .skip(1)
-                    .filter_map(|line| line.split_whitespace().next().map(ToOwned::to_owned))
+                    .filter_map(|line| {
+                        let mut cols = line.split_whitespace();
+                        let name = cols.next()?.to_string();
+                        let version = cols.next().unwrap_or_default().to_string();
+                        Some((name, version))
+                    })
                     .collect();
-                result.extend(records("snap", names));
+                result.extend(records_with_versions("snap", entries));
             }
             Err(error) => warnings.push(format!("Snap scan failed: {error}")),
         }
@@ -610,10 +719,23 @@ pub async fn scan_packages(system: &SystemInfo) -> (Vec<PackageRecord>, Vec<Stri
         .any(|manager| manager.id == "brew" && manager.available)
     {
         match read_command("brew", &["leaves"]).await {
-            Ok(output) => result.extend(records(
-                "brew",
-                output.lines().map(ToOwned::to_owned).collect(),
-            )),
+            Ok(output) => {
+                let version_map: std::collections::HashMap<String, String> =
+                    read_command("brew", &["list", "--versions"])
+                        .await
+                        .map(|raw| parse_space_version_lines(&raw).into_iter().collect())
+                        .unwrap_or_default();
+                let entries = output
+                    .lines()
+                    .map(str::trim)
+                    .filter(|line| !line.is_empty())
+                    .map(|name| {
+                        let ver = version_map.get(name).cloned().unwrap_or_default();
+                        (name.to_string(), ver)
+                    })
+                    .collect();
+                result.extend(records_with_versions("brew", entries));
+            }
             Err(error) => warnings.push(format!("Homebrew scan failed: {error}")),
         }
     }

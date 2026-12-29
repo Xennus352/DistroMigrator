@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
-import { ArrowsClockwiseIcon, ExportIcon, GearSixIcon, HouseIcon, LinuxLogoIcon, MoonIcon, SunIcon, TerminalWindowIcon, WindowsLogoIcon } from "@phosphor-icons/react";
+import { ArrowsClockwiseIcon, ExportIcon, GearSixIcon, HouseIcon, LinuxLogoIcon, MoonIcon, PackageIcon, SunIcon, TerminalWindowIcon, TranslateIcon, WindowsLogoIcon } from "@phosphor-icons/react";
 import "@fontsource-variable/inter";
 import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/600.css";
@@ -11,12 +11,13 @@ import "./styles/minimal.css";
 import "./styles/transition.css";
 import "./styles/mascots.css";
 import "./styles/studio.css";
-import { detectSystem, isNative, listBackupHistory, scanSystem } from "./lib/tauri";
+import { detectSystem, getAppBuildInfo, isNative, listBackupHistory, scanSystem } from "./lib/tauri";
 import { invoke } from "@tauri-apps/api/core";
 import type { BackupHistoryEntry, ScanResult, SystemInfo } from "./types";
 import { DynamicIsland } from "./components/DynamicIsland";
 import { useDynamicIsland } from "./features/dynamic-island/DynamicIslandContext";
 import { useMotion } from "./motion/MotionProvider";
+import { useI18n } from "./i18n/I18nContext";
 
 import { useRequirements } from "./hooks/useRequirements";
 import { resolveDistroLogo } from "./features/os-detector/OsHero";
@@ -24,6 +25,7 @@ import { Overview, type AppView } from "./features/dashboard/Overview";
 import { ScannerView } from "./features/scanner-exporter/ScannerView";
 import { RestoreView } from "./features/markdown-importer/RestoreView";
 import { SettingsView } from "./features/settings/SettingsView";
+import { AppVersionsView } from "./features/versions/AppVersionsView";
 import { LiquidPanel } from "./features/liquid-edges/LiquidPanel";
 import { useUpdater } from "./hooks/useUpdater";
 import { needsOnboarding, Onboarding } from "./features/onboarding/Onboarding";
@@ -33,6 +35,7 @@ const navigation = [
   { id: "overview" as const, label: "Overview", icon: HouseIcon },
   { id: "scan" as const, label: "Create backup", icon: ExportIcon },
   { id: "restore" as const, label: "Restore setup", icon: TerminalWindowIcon },
+  { id: "versions" as const, label: "App versions", icon: PackageIcon },
   { id: "settings" as const, label: "Settings", icon: GearSixIcon },
 ];
 
@@ -40,6 +43,8 @@ type Veil = { key: number; color: string };
 
 function App() {
   const motion = useMotion();
+  const { locale, toggleLocale, t } = useI18n();
+  const [appVersion, setAppVersion] = useState("0.1.2");
 
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
@@ -56,7 +61,7 @@ function App() {
   const switching = useRef(false);
   const frameRef = useRef<HTMLDivElement>(null);
   const onUpdateAvailable = useCallback((version: string) => {
-    island.push({ kind: "info", title: `Version ${version} available`, message: "Open Settings to download the update." });
+    island.push({ kind: "info", title: `Version ${version} available`, message: "Open App versions to download the update." });
   }, [island]);
   const updater = useUpdater(onUpdateAvailable);
   const requirements = useRequirements((event) => {
@@ -138,6 +143,7 @@ function App() {
     if (initialDetection.current) return;
     initialDetection.current = true;
     runDetection();
+    void getAppBuildInfo().then((info) => setAppVersion(info.version)).catch(() => {});
     void listBackupHistory().then(setBackupHistory).catch((error) => {
       island.push({ kind: "error", title: "Backup history unavailable", message: error instanceof Error ? error.message : String(error) });
     });
@@ -181,26 +187,28 @@ function App() {
               <img src="/brand/logo-v2-256.png" alt="DistroMigrator" width={44} height={44} decoding="async" className="brand-logo" data-amb="breathe" />
               <div className="brand-copy">
                 <strong className="brand-wordmark">Distro<span>Migrator</span></strong>
-                <span className="brand-sub">portable setup studio</span>
+                <span className="brand-sub">{t("portable setup studio")}</span>
+                <span className="brand-version">v{updater.version !== "Preview" ? updater.version : appVersion}</span>
               </div>
             </div>
 
-            <span className="sidebar-label">Workspace</span>
+            <span className="sidebar-label">{t("Workspace")}</span>
             <nav className="sidebar-nav" aria-label="Primary navigation">
               {navigation.map((item) => {
                 const Icon = item.icon;
+                const translatedLabel = t(item.label);
                 return (
                   <button
                     key={item.id}
                     className={view === item.id ? "is-active" : ""}
-                    title={item.label}
+                    title={translatedLabel}
                     aria-current={view === item.id ? "page" : undefined}
                     onClick={() => goTo(item.id)}
                     data-magnet="nav"
                   >
                     <span className="nav-icon"><Icon size={18} weight="bold" /></span>
-                    <span>{item.label}</span>
-                    {item.id === "settings" && (updater.status === "available" || updater.status === "ready") && (
+                    <span>{translatedLabel}</span>
+                    {item.id === "versions" && (updater.status === "available" || updater.status === "ready") && (
                       <span className="nav-update-dot" aria-label="Update available" />
                     )}
                   </button>
@@ -220,7 +228,7 @@ function App() {
               )}
             </div>
 
-            <p className="sidebar-footnote">scans never change your system</p>
+            <p className="sidebar-footnote">{t("scans never change your system")}</p>
           </div>
         </aside>
 
@@ -230,16 +238,24 @@ function App() {
               <div className="topbar-title is-quiet is-empty" aria-hidden="true" />
             ) : (
               <div className="topbar-title is-quiet">
-                <strong>{current.label}</strong>
+                <strong>{t(current.label)}</strong>
               </div>
             )}
             <div className="topbar-actions">
-              <span className="topbar-status"><i /> {detecting ? "detecting" : "ready"}</span>
+              <button
+                className={`translate-switch${locale === "my" ? " is-active" : ""}`}
+                onClick={toggleLocale}
+                aria-label={locale === "en" ? t("Switch to Myanmar") : t("Undo to English")}
+                title={locale === "en" ? t("Switch to Myanmar") : t("Undo to English")}
+              >
+                <TranslateIcon size={16} weight="bold" />
+                <span>{locale === "en" ? "MY" : "EN ↺"}</span>
+              </button>
               <button className="theme-switch" onClick={toggleTheme} aria-label={`Switch to ${theme === "light" ? "dark" : "light"} mode`} title={`Switch to ${theme === "light" ? "dark" : "light"} mode`} data-magnet="theme">
                 {theme === "light" ? <MoonIcon size={16} weight="bold" /> : <SunIcon size={16} weight="bold" />}
-                <span>{theme === "light" ? "dark" : "light"}</span>
+                <span>{theme === "light" ? t("dark") : t("light")}</span>
               </button>
-              <button className="icon-button" onClick={() => runDetection(true)} disabled={detecting} aria-label="Rescan system" data-magnet="rescan">
+              <button className="icon-button" onClick={() => runDetection(true)} disabled={detecting} aria-label={t("Rescan system")} data-magnet="rescan">
                 <ArrowsClockwiseIcon size={17} weight="bold" className={detecting ? "is-spinning" : ""} />
               </button>
             </div>
@@ -257,6 +273,9 @@ function App() {
                   <ScannerView scan={scan} scanning={scanning} onScan={handleScan} onHistoryUpdate={setBackupHistory} />
                 )}
                 {view === "restore" && <RestoreView targetSystem={system} />}
+                {view === "versions" && (
+                  <AppVersionsView system={system} updater={updater} requirements={requirements} />
+                )}
                 {view === "settings" && (
                   <SettingsView system={system} onRescan={() => runDetection(true)} updater={updater} requirements={requirements} activities={island.activities} />
                 )}
@@ -265,9 +284,9 @@ function App() {
           </LiquidPanel>
 
           <footer className="app-statusbar" data-amb="section">
-            <span className="statusbar-item"><i className={`statusbar-dot ${detecting ? "is-busy" : ""}`} data-amb="pulse" />{detecting ? "scanning host" : "system ready"}</span>
+            <span className="statusbar-item"><i className={`statusbar-dot ${detecting ? "is-busy" : ""}`} data-amb="pulse" />{detecting ? t("scanning host") : t("system ready")}</span>
             <span className="statusbar-item statusbar-mono">{availableManagers} managers · {system?.tools.length ?? 0} tools</span>
-            <span className="statusbar-item statusbar-right statusbar-mono">scan is read-only</span>
+            <span className="statusbar-item statusbar-right statusbar-mono">{t("scan is read-only")}</span>
           </footer>
         </main>
       </div>

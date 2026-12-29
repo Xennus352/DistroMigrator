@@ -1,12 +1,13 @@
 import { useCallback } from "react";
 import { installPackages, listenInstallProgress } from "../../lib/tauri";
+import type { PackageInstallSpec } from "../../types";
 import { useDynamicIsland } from "../dynamic-island/DynamicIslandContext";
 
 export function useInstallRunner() {
   const island = useDynamicIsland();
 
   return useCallback(
-    async (manager: string, packages: string[], jobId: string) => {
+    async (manager: string, packages: string[], jobId: string, packageSpecs?: PackageInstallSpec[]) => {
       if (!packages.length) {
         throw new Error("Select at least one package to install.");
       }
@@ -40,7 +41,7 @@ export function useInstallRunner() {
       });
 
       try {
-        const summary = await installPackages({ jobId, manager, packages });
+        const summary = await installPackages({ jobId, manager, packages, packageSpecs });
         island.update(id, {
           kind: summary.succeeded ? "success" : "error",
           title: summary.succeeded ? "Installation verified" : summary.status === "partial" ? "Partially restored" : summary.status === "cancelled" ? "Installation cancelled" : "Installation stopped",

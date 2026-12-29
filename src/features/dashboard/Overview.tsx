@@ -3,8 +3,9 @@ import { ArrowRightIcon, CheckCircleIcon, ExportIcon, FileArrowDownIcon, Package
 import type { BackupHistoryEntry, ScanResult, SystemInfo } from "../../types";
 import { isNative, verifyBackupHistory } from "../../lib/tauri";
 import { LiquidPanel } from "../liquid-edges/LiquidPanel";
+import { useI18n } from "../../i18n/I18nContext";
 
-export type AppView = "overview" | "scan" | "restore" | "settings";
+export type AppView = "overview" | "scan" | "restore" | "versions" | "settings";
 
 export function Overview({ system, scan, history, onNavigate }: {
   system: SystemInfo | null;
@@ -12,6 +13,7 @@ export function Overview({ system, scan, history, onNavigate }: {
   history: BackupHistoryEntry[];
   onNavigate: (view: AppView) => void;
 }) {
+  const { t } = useI18n();
   const [verification, setVerification] = useState<Record<string, { busy?: boolean; message: string; ok: boolean; warning?: boolean }>>({});
   const host = system?.distro?.name ?? system?.os ?? "Your computer";
   const managers = system?.packageManagers.filter((manager) => manager.available) ?? [];
@@ -31,9 +33,9 @@ export function Overview({ system, scan, history, onNavigate }: {
     <div className="view-stack overview-view">
       <section className="overview-intro">
         <div>
-          <span className="section-kicker">Your migration workspace</span>
-          <h2>Take your setup with you.</h2>
-          <p>Capture installed apps and configuration in a readable backup. Review the install plan on the destination machine.</p>
+          <span className="section-kicker">{t("Your migration workspace")}</span>
+          <h2>{t("Take your setup with you.")}</h2>
+          <p>{t("Capture installed apps and configuration in a readable backup. Review the install plan on the destination machine.")}</p>
         </div>
         <span className="overview-model" role="img" aria-label="Two connected tiles representing a migration" />
       </section>
@@ -41,21 +43,21 @@ export function Overview({ system, scan, history, onNavigate }: {
       <div className="overview-actions">
         <button className="overview-action" onClick={() => onNavigate("scan")}>
           <span className="overview-action-icon"><ExportIcon size={22} weight="bold" /></span>
-          <span className="overview-action-copy"><small>01 · Create backup</small><strong>Scan this machine</strong><span>Find packages and export a portable Markdown file.</span></span>
+          <span className="overview-action-copy"><small>{t("01 · Create backup")}</small><strong>{t("Scan this machine")}</strong><span>{t("Find packages and export a portable Markdown file.")}</span></span>
           <ArrowRightIcon size={20} weight="bold" />
         </button>
         <button className="overview-action" onClick={() => onNavigate("restore")}>
           <span className="overview-action-icon"><FileArrowDownIcon size={22} weight="bold" /></span>
-          <span className="overview-action-copy"><small>02 · Restore setup</small><strong>Import a backup</strong><span>Map packages, inspect commands, then install.</span></span>
+          <span className="overview-action-copy"><small>{t("02 · Restore setup")}</small><strong>{t("Import a backup")}</strong><span>{t("Map packages, inspect commands, then install.")}</span></span>
           <ArrowRightIcon size={20} weight="bold" />
         </button>
       </div>
 
       <div className="stat-strip">
-        <div><span>Host</span><strong className="stat-host">{host}</strong></div>
-        <div><span>Available managers</span><strong>{managers.length}</strong></div>
-        <div><span>Packages scanned</span><strong>{scan?.packages.length ?? "—"}</strong></div>
-        <div><span>Config files</span><strong>{scan ? configCount : "—"}</strong></div>
+        <div><span>{t("Host")}</span><strong className="stat-host">{host}</strong></div>
+        <div><span>{t("Available managers")}</span><strong>{managers.length}</strong></div>
+        <div><span>{t("Packages scanned")}</span><strong>{scan?.packages.length ?? "—"}</strong></div>
+        <div><span>{t("Config files")}</span><strong>{scan ? configCount : "—"}</strong></div>
       </div>
 
       {isNative && <LiquidPanel className="backup-history-panel" accent="violet">

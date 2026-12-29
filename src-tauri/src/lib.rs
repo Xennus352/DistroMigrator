@@ -13,11 +13,13 @@ mod system;
 mod uninstall;
 mod updates;
 
-use installer::{InstallCoordinator, install_packages, preview_package_install};
+use installer::{
+    InstallCoordinator, install_packages, preview_package_install_with_specs,
+};
 use markdown::{build_backup_markdown, parse_backup_markdown, read_backup_file, write_backup_file};
 use models::{
-    BackupDocument, CommandPreview, InstallRequest, InstallSummary, RestorePreview, ScanResult,
-    SystemDetails, SystemInfo,
+    AppBuildInfo, BackupDocument, CommandPreview, InstallRequest, InstallSummary,
+    PackageInstallSpec, RestorePreview, ScanResult, SystemDetails, SystemInfo,
 };
 use requirements::{
     RequirementInfo, RequirementInstallResult, check_requirements, install_requirement,
@@ -152,11 +154,14 @@ async fn extract_configuration(
 async fn prepare_restore_preview(
     document: BackupDocument,
     target_system: SystemInfo,
+    allow_online_lookup: Option<bool>,
 ) -> Result<RestorePreview, String> {
     let mut preview = prepare_restore(&document, &target_system);
     let host = detect_system().await;
     let (packages, warnings) = packages::scan_installed_packages(&host).await;
     restore::mark_installed(&mut preview, &packages, warnings);
+    restore::verify_and_enrich_restore(&mut preview, &host, allow_online_lookup.unwrap_or(false))
+        .await;
     Ok(preview)
 }
 
@@ -164,8 +169,86 @@ async fn prepare_restore_preview(
 fn preview_package_command(
     manager: String,
     packages: Vec<String>,
+    package_specs: Option<Vec<PackageInstallSpec>>,
 ) -> Result<Vec<CommandPreview>, String> {
-    preview_package_install(&manager, &packages)
+    let specs = package_specs.unwrap_or_default();
+    preview_package_install_with_specs(&manager, &packages, &specs)
+}
+
+#[tauri::command]
+fn get_app_build_info() -> AppBuildInfo {
+    let version = env!("CARGO_PKG_VERSION").to_string();
+    let target_os = std::env::consts::OS.to_string();
+    let target_arch = std::env::consts::ARCH.to_string();
+    let build_profile = if cfg!(debug_assertions) {
+        "development".to_string()
+    } else {
+        "production".to_string()
+    };
+
+    let (package_format, uninstall_supported, uninstall_hint) = {
+        #[cfg(windows)]
+        {
+            let exe_dir = std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(std::path::Path::to_path_buf));
+            let is_nsis = exe_dir
+                .as_ref()
+                .is_some_and(|dir| dir.join("uninstall.exe").is_file());
+            let fmt = if is_nsis {
+                "Windows NSIS (.exe)".to_string()
+            } else if cfg!(debug_assertions) {
+                "Windows dev build".to_string()
+            } else {
+                "Windows MSI (.msi)".to_string()
+            };
+            (
+                fmt,
+                !cfg!(debug_assertions),
+                "Launches the official Windows uninstaller while keeping your exported backups.".to_string(),
+            )
+        }
+        #[cfg(target_os = "macos")]
+        {
+            (
+                "macOS App Bundle (.dmg / .app)".to_string(),
+                false,
+                "Move DistroMigrator.app from /Applications to Trash to uninstall. Your backups stay intact.".to_string(),
+            )
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let fmt = if std::env::var_os("APPIMAGE").is_some() {
+                "Linux AppImage".to_string()
+            } else if std::path::Path::new("/var/lib/dpkg/info/distromigrator.list").exists() {
+                "Debian / Ubuntu (.deb)".to_string()
+            } else if std::path::Path::new("/usr/bin/distromigrator").exists() {
+                "Linux System Package (.rpm / .pkg)".to_string()
+            } else if cfg!(debug_assertions) {
+                "Linux dev build".to_string()
+            } else {
+                "Linux Portable Binary".to_string()
+            };
+            let hint = if std::env::var_os("APPIMAGE").is_some() {
+                "Delete the DistroMigrator .AppImage file to uninstall. Your exported backups stay untouched.".to_string()
+            } else if std::path::Path::new("/var/lib/dpkg/info/distromigrator.list").exists() {
+                "Run `sudo apt remove distromigrator` to uninstall cleanly while keeping your backups.".to_string()
+            } else {
+                "Remove DistroMigrator using your Linux package manager (e.g. apt, dnf, or pacman).".to_string()
+            };
+            (fmt, false, hint)
+        }
+    };
+
+    AppBuildInfo {
+        version,
+        package_format,
+        target_os,
+        target_arch,
+        build_profile,
+        uninstall_supported,
+        uninstall_hint,
+    }
 }
 
 #[tauri::command]
@@ -244,7 +327,8 @@ pub fn run() {
             download_update,
             restart_to_update,
             support::open_support_page,
-            uninstall::uninstall_application
+            uninstall::uninstall_application,
+            get_app_build_info
         ])
         .run(tauri::generate_context!())
         .expect("error while running DistroMigrator");

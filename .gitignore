@@ -18,7 +18,8 @@ distromigrator-preview.html
 
 # Local archives and snapshots
 DistroMigrator_sendbylane_1.zip
-versions/
+/versions/
+/Distro_Migrator_backups/
 ucstgo-library-storage/
 
 # Editor and operating-system files

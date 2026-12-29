@@ -112,6 +112,30 @@ pub struct RestoreItem {
     pub selected: bool,
     pub installed: Option<bool>,
     pub warning: Option<String>,
+    #[serde(default)]
+    pub imported_version: String,
+    #[serde(default)]
+    pub installed_version: Option<String>,
+    #[serde(default)]
+    pub latest_version: Option<String>,
+    #[serde(default)]
+    pub update_available: bool,
+    #[serde(default)]
+    pub resolution_status: String,
+    #[serde(default)]
+    pub exclusive_os: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppBuildInfo {
+    pub version: String,
+    pub package_format: String,
+    pub target_os: String,
+    pub target_arch: String,
+    pub build_profile: String,
+    pub uninstall_supported: bool,
+    pub uninstall_hint: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -132,10 +156,22 @@ pub struct CommandPreview {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PackageInstallSpec {
+    pub name: String,
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub use_latest: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct InstallRequest {
     pub job_id: String,
     pub manager: String,
     pub packages: Vec<String>,
+    #[serde(default)]
+    pub package_specs: Vec<PackageInstallSpec>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
