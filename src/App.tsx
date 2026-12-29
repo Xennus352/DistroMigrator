@@ -20,6 +20,8 @@ import { useMotion } from "./motion/MotionProvider";
 import { useI18n } from "./i18n/I18nContext";
 
 import { useRequirements } from "./hooks/useRequirements";
+import { usePanelRealtime } from "./hooks/usePanelRealtime";
+import { compareSemver } from "./lib/panel";
 import { resolveDistroLogo } from "./features/os-detector/OsHero";
 import { Overview, type AppView } from "./features/dashboard/Overview";
 import { ScannerView } from "./features/scanner-exporter/ScannerView";
@@ -44,7 +46,7 @@ type Veil = { key: number; color: string };
 function App() {
   const motion = useMotion();
   const { locale, toggleLocale, t } = useI18n();
-  const [appVersion, setAppVersion] = useState("0.1.2");
+  const [appVersion, setAppVersion] = useState("0.3.0");
 
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
@@ -64,6 +66,22 @@ function App() {
     island.push({ kind: "info", title: `Version ${version} available`, message: "Open App versions to download the update." });
   }, [island]);
   const updater = useUpdater(onUpdateAvailable);
+  const onLiveRelease = useCallback((version: string) => {
+    island.push({
+      kind: "info",
+      title: `New release v${version} published`,
+      message: "Checking signed auto-updater automatically…",
+    });
+    void updater.check(true);
+  }, [island, updater]);
+  const panel = usePanelRealtime(onLiveRelease);
+  const currentVersion = updater.version !== "Preview" ? updater.version : appVersion;
+  const appControl = panel.info?.appControl ?? null;
+  const belowMinVersion = Boolean(
+    appControl?.forceUpdate &&
+    appControl.minSupportedVersion &&
+    compareSemver(currentVersion, appControl.minSupportedVersion) < 0
+  );
   const requirements = useRequirements((event) => {
     island.push({
       kind: event.kind,
@@ -264,6 +282,27 @@ function App() {
           <LiquidPanel className="app-content-shell" accent="cyan" pressable={false} tilt={false}>
             <div className="app-content-scroll">
               <div className="view-frame" key={view} ref={frameRef}>
+                {appControl?.maintenanceMode && (
+                  <div className="panel-live-banner is-warn" role="status" style={{ marginBottom: 14, padding: "12px 16px", borderRadius: 14, border: "1px solid rgba(245, 158, 11, 0.45)", background: "rgba(245, 158, 11, 0.12)" }}>
+                    <strong>{t("Maintenance notice")}</strong>
+                    <p style={{ margin: "4px 0 0", fontSize: "0.875rem" }}>{appControl.maintenanceMessage}</p>
+                  </div>
+                )}
+                {belowMinVersion && (
+                  <div className="panel-live-banner is-warn" role="alert" style={{ marginBottom: 14, padding: "12px 16px", borderRadius: 14, border: "1px solid rgba(239, 68, 68, 0.45)", background: "rgba(239, 68, 68, 0.1)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                    <div>
+                      <strong>{t("Update required")} (v{appControl?.minSupportedVersion}+)</strong>
+                      <p style={{ margin: "4px 0 0", fontSize: "0.875rem" }}>Your current version v{currentVersion} is below the minimum supported version.</p>
+                    </div>
+                    <button className="button button-primary" onClick={() => { goTo("versions"); void updater.check(); }}>{t("Update now")}</button>
+                  </div>
+                )}
+                {appControl?.announcementTitle && (
+                  <div className="panel-live-banner" role="status" style={{ marginBottom: 14, padding: "12px 16px", borderRadius: 14, border: "1px solid rgba(56, 189, 248, 0.35)", background: "rgba(56, 189, 248, 0.1)" }}>
+                    <strong>{appControl.announcementTitle}</strong>
+                    {appControl.announcementBody && <p style={{ margin: "4px 0 0", fontSize: "0.875rem" }}>{appControl.announcementBody}</p>}
+                  </div>
+                )}
                 {view === "overview" && (
                   <>
                     <Overview system={system} scan={scan} history={backupHistory} onNavigate={goTo} />
@@ -274,7 +313,7 @@ function App() {
                 )}
                 {view === "restore" && <RestoreView targetSystem={system} />}
                 {view === "versions" && (
-                  <AppVersionsView system={system} updater={updater} requirements={requirements} />
+                  <AppVersionsView system={system} updater={updater} requirements={requirements} panel={panel} />
                 )}
                 {view === "settings" && (
                   <SettingsView system={system} onRescan={() => runDetection(true)} updater={updater} requirements={requirements} activities={island.activities} />
@@ -286,6 +325,7 @@ function App() {
           <footer className="app-statusbar" data-amb="section">
             <span className="statusbar-item"><i className={`statusbar-dot ${detecting ? "is-busy" : ""}`} data-amb="pulse" />{detecting ? t("scanning host") : t("system ready")}</span>
             <span className="statusbar-item statusbar-mono">{availableManagers} managers · {system?.tools.length ?? 0} tools</span>
+            <span className="statusbar-item statusbar-mono">{panel.connected ? "panel live" : "panel offline"}</span>
             <span className="statusbar-item statusbar-right statusbar-mono">{t("scan is read-only")}</span>
           </footer>
         </main>

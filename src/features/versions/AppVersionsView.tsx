@@ -1,19 +1,21 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   ArrowClockwiseIcon,
   ArrowDownIcon,
   DownloadSimpleIcon,
   PackageIcon,
+  PaperPlaneRightIcon,
   TrashIcon,
 } from "@phosphor-icons/react";
 import type { AppBuildInfo, SystemInfo } from "../../types";
 import type { useUpdater } from "../../hooks/useUpdater";
 import type { RequirementsState } from "../../hooks/useRequirements";
+import type { PanelRealtimeState } from "../../hooks/usePanelRealtime";
 import { LiquidPanel } from "../liquid-edges/LiquidPanel";
 import { getAppBuildInfo, isNative, uninstallApplication } from "../../lib/tauri";
 import { Doodle, Person } from "../../figures/Figure";
 import { CompleteCheck, useKeyedOneShot } from "../../motion/useCompletion";
-import { fetchPanelInfo, openPanelPage, type PanelInfo } from "../../lib/panel";
+import { openPanelPage, submitDesktopPost } from "../../lib/panel";
 import { useI18n } from "../../i18n/I18nContext";
 
 type Updater = ReturnType<typeof useUpdater>;
@@ -22,42 +24,60 @@ export function AppVersionsView({
   system,
   updater,
   requirements,
+  panel,
 }: {
   system: SystemInfo | null;
   updater: Updater;
   requirements: RequirementsState;
+  panel: PanelRealtimeState;
 }) {
   const { t } = useI18n();
   const [buildInfo, setBuildInfo] = useState<AppBuildInfo | null>(null);
   const [uninstalling, setUninstalling] = useState(false);
   const [uninstallError, setUninstallError] = useState<string | null>(null);
-  const [panelInfo, setPanelInfo] = useState<PanelInfo | null>(null);
-  const [panelError, setPanelError] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedbackTitle, setFeedbackTitle] = useState("");
+  const [feedbackBody, setFeedbackBody] = useState("");
+  const [feedbackAuthor, setFeedbackAuthor] = useState("");
+  const [feedbackBusy, setFeedbackBusy] = useState(false);
+  const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
 
   useEffect(() => {
     void getAppBuildInfo().then(setBuildInfo).catch(() => {});
   }, []);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => {
-      setPanelError("Dashboard news is temporarily unavailable.");
-      controller.abort();
-    }, 8000);
-    void fetchPanelInfo(controller.signal)
-      .then(setPanelInfo)
-      .catch(() => {
-        if (!controller.signal.aborted) setPanelError("Dashboard news is temporarily unavailable.");
-      })
-      .finally(() => window.clearTimeout(timeout));
-    return () => {
-      controller.abort();
-      window.clearTimeout(timeout);
-    };
-  }, []);
+  const panelInfo = panel.info;
+  const panelError = pageError ?? panel.error;
 
   const openPage = (page: "releases" | "guides" | "community") => {
-    void openPanelPage(page).catch(() => setPanelError("Could not open the dashboard in your browser."));
+    setPageError(null);
+    void openPanelPage(page).catch(() => setPageError("Could not open the dashboard in your browser."));
+  };
+
+  const handleFeedbackSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (feedbackBusy) return;
+    setFeedbackBusy(true);
+    setFeedbackNotice(null);
+    setPageError(null);
+    try {
+      const osTag = system?.distro?.name ?? system?.os ?? "Desktop";
+      await submitDesktopPost({
+        title: feedbackTitle,
+        body: `${feedbackBody}\n\n— Sent from DistroMigrator v${displayVersion} (${osTag})`,
+        author: feedbackAuthor,
+        category: system?.os === "Windows" ? "windows" : "linux",
+      });
+      setFeedbackTitle("");
+      setFeedbackBody("");
+      setFeedbackNotice("Sent live to DistroMigrator Panel & Community!");
+      setFeedbackOpen(false);
+    } catch (cause) {
+      setPageError(cause instanceof Error ? cause.message : "Could not send feedback.");
+    } finally {
+      setFeedbackBusy(false);
+    }
   };
 
   const windowsApp = isNative && (system?.os === "Windows" || /Win/i.test(navigator.platform));
@@ -82,7 +102,7 @@ export function AppVersionsView({
   };
 
   const { status, update, version, percent, error } = updater;
-  const displayVersion = version !== "Preview" ? version : buildInfo?.version ?? "0.1.2";
+  const displayVersion = version !== "Preview" ? version : buildInfo?.version ?? "0.3.0";
   const updateReady = useKeyedOneShot(status === "available" ? update?.version ?? "available" : null);
   const updateDownloaded = useKeyedOneShot(status === "ready" ? "ready" : null);
   const updatePhase =
@@ -233,7 +253,9 @@ export function AppVersionsView({
       <LiquidPanel className="settings-info-panel settings-panel-links" accent="mint">
         <div className="settings-section-top">
           <div>
-            <span className="section-kicker">{t("DistroMigrator dashboard")}</span>
+            <span className="section-kicker">
+              {t("DistroMigrator dashboard")} · {panel.connected ? "Live connected" : "Reconnecting…"}
+            </span>
             <h3>{panelInfo?.message?.title || t("Releases and support")}</h3>
             <p>
               {panelInfo?.message?.intro ||
@@ -242,7 +264,8 @@ export function AppVersionsView({
             {panelInfo?.release && (
               <p className="settings-release-notes">
                 Latest published release: v{panelInfo.release.version} · {panelInfo.release.channel}
-                {panelInfo.release.publishedAt ? ` · ${panelInfo.release.publishedAt}` : ""}. Use the
+                {panelInfo.release.publishedAt ? ` · ${panelInfo.release.publishedAt}` : ""}
+                {panelInfo.release.platforms?.length ? ` · ${panelInfo.release.platforms.join(", ")}` : ""}. Use the
                 signed updater above to install updates.
               </p>
             )}
@@ -255,6 +278,11 @@ export function AppVersionsView({
             {panelInfo && !panelInfo.contentAvailable && (
               <p className="settings-release-notes">Dashboard news is temporarily unavailable.</p>
             )}
+            {feedbackNotice && (
+              <p className="settings-release-notes" role="status">
+                {feedbackNotice}
+              </p>
+            )}
             {panelError && (
               <p className="settings-update-error" role="status">
                 {panelError}
@@ -262,6 +290,9 @@ export function AppVersionsView({
             )}
           </div>
           <div className="settings-panel-actions">
+            <button className="button button-quiet" onClick={() => void panel.refresh()}>
+              <ArrowClockwiseIcon size={14} weight="bold" /> Sync
+            </button>
             <button className="button button-quiet" onClick={() => openPage("releases")}>
               {t("Releases ↗")}
             </button>
@@ -271,8 +302,50 @@ export function AppVersionsView({
             <button className="button button-quiet" onClick={() => openPage("community")}>
               {t("Community ↗")}
             </button>
+            {panelInfo?.appControl?.reportsEnabled !== false && (
+              <button className="button button-primary" onClick={() => setFeedbackOpen((v) => !v)}>
+                <PaperPlaneRightIcon size={14} weight="bold" /> {feedbackOpen ? "Close" : "Send to Panel"}
+              </button>
+            )}
           </div>
         </div>
+        {feedbackOpen && (
+          <form onSubmit={(e) => void handleFeedbackSubmit(e)} style={{ marginTop: 16, display: "grid", gap: 10 }}>
+            <input
+              type="text"
+              placeholder="Your name (optional)"
+              maxLength={60}
+              value={feedbackAuthor}
+              onChange={(e) => setFeedbackAuthor(e.target.value)}
+              style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid var(--border-subtle)", background: "var(--surface-base)", color: "inherit" }}
+            />
+            <input
+              type="text"
+              required
+              minLength={4}
+              maxLength={120}
+              placeholder="Title (e.g. Feedback, question, or bug report)"
+              value={feedbackTitle}
+              onChange={(e) => setFeedbackTitle(e.target.value)}
+              style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid var(--border-subtle)", background: "var(--surface-base)", color: "inherit" }}
+            />
+            <textarea
+              required
+              minLength={10}
+              maxLength={2500}
+              rows={3}
+              placeholder="Describe your experience or issue — it will appear in DistroMigrator Panel in real time."
+              value={feedbackBody}
+              onChange={(e) => setFeedbackBody(e.target.value)}
+              style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid var(--border-subtle)", background: "var(--surface-base)", color: "inherit" }}
+            />
+            <div>
+              <button type="submit" className="button button-primary" disabled={feedbackBusy}>
+                <PaperPlaneRightIcon size={14} weight="bold" /> {feedbackBusy ? "Sending…" : "Send live to Panel"}
+              </button>
+            </div>
+          </form>
+        )}
       </LiquidPanel>
 
       <LiquidPanel className="settings-uninstall-panel" accent="cyan">

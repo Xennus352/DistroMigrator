@@ -5,11 +5,28 @@ Each version starts with a **Summary Index** where short bullet items link direc
 
 ## Table of Contents
 
+- [v0.3.0](#v030)
 - [v0.2.0](#v020)
 - [v0.1.2](#v012)
 - [v0.1.1](#v011)
 - [v0.1.0](#v010)
 - [How to Record Future Updates](#how-to-record-future-updates)
+
+---
+
+## v0.3.0
+
+### Summary Index
+
+- **All-Platform Releases & Signed Auto-Updater**
+  - Added macOS Apple Silicon (`aarch64-apple-darwin`) and Intel (`x86_64-apple-darwin`) `.dmg` and signed `.app.tar.gz` updater bundles alongside Linux (`DEB`, `RPM`, `AppImage`) and Windows (`NSIS EXE`, `MSI`)
+  - Updated `latest.json` updater manifest generator to cover all platforms with embedded release notes
+  - Added one-command verified installers (`scripts/install.sh` for Linux/macOS and `scripts/install.ps1` for Windows)
+  - Automated production release sync to `DistroMigratorPanel` upon GitHub release publication
+- **Realtime DistroMigrator ↔ Panel Connection**
+  - Added live SSE + fallback realtime sync (`usePanelRealtime`) connecting the desktop app directly with `DistroMigratorPanel`
+  - Added live maintenance banners, announcement banners, minimum-version update prompts, and automatic update checks when a new production release is published
+  - Added in-app feedback & report submission directly to `DistroMigratorPanel` Community & Admin moderation
 
 ---
 
