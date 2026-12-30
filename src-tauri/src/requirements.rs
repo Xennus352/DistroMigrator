@@ -165,29 +165,32 @@ fn supported_requirement(id: &str) -> bool {
 
 #[cfg(windows)]
 fn known_windows_program(name: &str) -> Option<PathBuf> {
-    let candidate = match name {
-        "winget" => env::var_os("LOCALAPPDATA").map(|root| {
-            PathBuf::from(root)
-                .join("Microsoft")
-                .join("WindowsApps")
-                .join("winget.exe")
+    match name {
+        "winget" => env::var_os("LOCALAPPDATA")
+            .map(|root| {
+                PathBuf::from(root)
+                    .join("Microsoft")
+                    .join("WindowsApps")
+                    .join("winget.exe")
+            })
+            .filter(|path| path.is_file()),
+        "scoop" => env::var_os("USERPROFILE").and_then(|root| {
+            let shims = PathBuf::from(root).join("scoop").join("shims");
+            ["scoop.cmd", "scoop.ps1", "scoop.exe"]
+                .iter()
+                .map(|file| shims.join(file))
+                .find(|path| path.is_file())
         }),
-        "scoop" => env::var_os("USERPROFILE").map(|root| {
-            PathBuf::from(root)
-                .join("scoop")
-                .join("shims")
-                .join("scoop.cmd")
-        }),
-        "choco" => env::var_os("ProgramData").map(|root| {
-            PathBuf::from(root)
-                .join("chocolatey")
-                .join("bin")
-                .join("choco.exe")
-        }),
+        "choco" => env::var_os("ProgramData")
+            .map(|root| {
+                PathBuf::from(root)
+                    .join("chocolatey")
+                    .join("bin")
+                    .join("choco.exe")
+            })
+            .filter(|path| path.is_file()),
         _ => None,
-    };
-
-    candidate.filter(|path| path.is_file())
+    }
 }
 
 #[cfg(windows)]
@@ -642,7 +645,18 @@ async fn install_winget() -> Result<RequirementInstallResult, String> {
 
 #[cfg(windows)]
 async fn install_scoop() -> Result<RequirementInstallResult, String> {
-    let script = "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force; Invoke-RestMethod -Uri 'https://get.scoop.sh' | Invoke-Expression; exit 0";
+    // Write installer to a temp .ps1 file and invoke with -RunAsAdmin so Scoop installs cleanly
+    // whether the user is standard or Administrator, with zero interactive prompts.
+    let script = concat!(
+        "$ErrorActionPreference='Stop'; ",
+        "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; ",
+        "try { Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force } catch {}; ",
+        "$installer = Join-Path $env:TEMP 'dm-scoop-install.ps1'; ",
+        "Invoke-WebRequest -UseBasicParsing -Uri 'https://get.scoop.sh' -OutFile $installer; ",
+        "& $installer -RunAsAdmin; ",
+        "Remove-Item -Path $installer -Force -ErrorAction SilentlyContinue; ",
+        "exit 0"
+    );
     let (command_success, output) = run_command("powershell", &ps_args(script), 600).await?;
     let success = command_success && windows_program("scoop").is_some();
     Ok(result(
@@ -651,7 +665,7 @@ async fn install_scoop() -> Result<RequirementInstallResult, String> {
         if success {
             "Scoop installed and ready in your user profile."
         } else {
-            "Scoop installation did not complete. Check your internet connection and try again."
+            "Scoop installation did not complete. Check your network connection and retry."
         },
         output,
     ))
@@ -664,14 +678,26 @@ async fn install_scoop() -> Result<RequirementInstallResult, String> {
 
 #[cfg(windows)]
 async fn install_choco() -> Result<RequirementInstallResult, String> {
-    // Launch an elevated PowerShell process via Windows UAC (-Verb RunAs) so the user explicitly
-    // approves Administrator permission before installing Chocolatey into ProgramData.
-    let inner = "Set-ExecutionPolicy Bypass -Scope Process -Force; [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072; iex ((New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))";
-    let script = format!(
-        "$ErrorActionPreference='Stop'; $p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -PassThru -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-Command',\"{}\"; exit $p.ExitCode",
-        inner.replace('"', "`\"")
+    // Write a self-contained temp .ps1 script and run it elevated via Windows UAC (-Verb RunAs)
+    // to avoid nested-quote escaping errors and cleanly prompt for Administrator permission.
+    let script = concat!(
+        "$ErrorActionPreference='Stop'; ",
+        "$installer = Join-Path $env:TEMP 'dm-choco-install.ps1'; ",
+        "$body = @'\n",
+        "$ErrorActionPreference = 'Stop'\n",
+        "[System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072\n",
+        "Set-ExecutionPolicy Bypass -Scope Process -Force\n",
+        "Invoke-Expression ((New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))\n",
+        "'@; ",
+        "Set-Content -Path $installer -Value $body -Encoding UTF8; ",
+        "try { ",
+        "$p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -PassThru -ArgumentList @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$installer); ",
+        "exit $p.ExitCode ",
+        "} finally { ",
+        "Remove-Item -Path $installer -Force -ErrorAction SilentlyContinue ",
+        "}"
     );
-    let (command_success, output) = run_command("powershell", &ps_args(&script), 600).await?;
+    let (command_success, output) = run_command("powershell", &ps_args(script), 600).await?;
     let success = command_success && windows_program("choco").is_some();
     Ok(result(
         "choco",
@@ -679,7 +705,7 @@ async fn install_choco() -> Result<RequirementInstallResult, String> {
         if success {
             "Chocolatey installed with Administrator permission and is ready."
         } else {
-            "Chocolatey installation was cancelled or did not finish. Approve the Windows UAC prompt and retry."
+            "Chocolatey installation was cancelled or failed. Approve the Windows UAC prompt, check network access, and retry."
         },
         output,
     ))

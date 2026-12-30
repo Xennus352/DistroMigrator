@@ -134,40 +134,60 @@ export function RequirementsPanel({ requirements }: { requirements: Requirements
           aria-modal="true"
           aria-label={`Confirm ${pendingApproval.name} installation`}
           style={{
-            marginTop: 14,
-            padding: "14px 16px",
-            borderRadius: 14,
-            border: "1px solid var(--border-subtle)",
-            background: "var(--surface-elevated)",
-            display: "grid",
-            gap: 10,
+            position: "fixed",
+            inset: 0,
+            zIndex: 9999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 20,
+            background: "rgba(9, 13, 20, 0.68)",
+            backdropFilter: "blur(6px)",
           }}
+          onClick={() => setPendingApproval(null)}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <ShieldCheckIcon size={18} weight="bold" />
-            <strong>Permission required to install {pendingApproval.name}</strong>
-          </div>
-          <p style={{ margin: 0, fontSize: "0.875rem", opacity: 0.85 }}>
-            {pendingApproval.installHint || pendingApproval.detail}
-          </p>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button
-              className="button button-primary"
-              disabled={busy}
-              onClick={() => {
-                const target = pendingApproval;
-                setPendingApproval(null);
-                void installOne(target.id);
-              }}
-            >
-              Allow &amp; Install {pendingApproval.name}
-            </button>
-            <button
-              className="button button-quiet"
-              onClick={() => setPendingApproval(null)}
-            >
-              Cancel
-            </button>
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "min(92vw, 480px)",
+              padding: "22px 24px",
+              borderRadius: 18,
+              border: "1px solid var(--border-subtle, rgba(148,163,184,0.3))",
+              background: "var(--surface-elevated, #151b26)",
+              color: "var(--text-primary, inherit)",
+              boxShadow: "0 24px 64px rgba(0,0,0,0.45)",
+              display: "grid",
+              gap: 14,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <ShieldCheckIcon size={22} weight="bold" />
+              <strong style={{ fontSize: "1.05rem" }}>
+                Permission required to install {pendingApproval.name}
+              </strong>
+            </div>
+            <p style={{ margin: 0, fontSize: "0.9rem", lineHeight: 1.5, opacity: 0.88 }}>
+              {pendingApproval.installHint || pendingApproval.detail}
+            </p>
+            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap", marginTop: 4 }}>
+              <button
+                className="button button-quiet"
+                onClick={() => setPendingApproval(null)}
+              >
+                Cancel
+              </button>
+              <button
+                className="button button-primary"
+                disabled={busy}
+                onClick={() => {
+                  const target = pendingApproval;
+                  setPendingApproval(null);
+                  void installOne(target.id);
+                }}
+              >
+                Allow &amp; Install {pendingApproval.name}
+              </button>
+            </div>
           </div>
         </div>
       )}

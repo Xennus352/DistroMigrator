@@ -15,6 +15,7 @@ import { detectSystem, getAppBuildInfo, isNative, listBackupHistory, scanSystem 
 import { invoke } from "@tauri-apps/api/core";
 import type { BackupHistoryEntry, ScanResult, SystemInfo } from "./types";
 import { DynamicIsland } from "./components/DynamicIsland";
+import { UpdateModal } from "./components/UpdateModal";
 import { useDynamicIsland } from "./features/dynamic-island/DynamicIslandContext";
 import { useMotion } from "./motion/MotionProvider";
 import { useI18n } from "./i18n/I18nContext";
@@ -196,6 +197,7 @@ function App() {
     <div className="app-root" data-phase={detecting ? "busy" : system ? "done" : "idle"}>
       {veil && <div key={veil.key} className="theme-veil" aria-hidden="true" style={veilStyle} />}
       <DynamicIsland />
+      <UpdateModal updater={updater} currentVersion={currentVersion} />
       {showOnboarding && <Onboarding system={system} onComplete={() => setShowOnboarding(false)} />}
 
       <div className="app-layout">

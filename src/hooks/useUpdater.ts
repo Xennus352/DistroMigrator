@@ -4,9 +4,18 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { isNative } from "../lib/tauri";
 
-type UpdateInfo = { version: string; notes?: string | null };
+export type UpdateInfo = { version: string; notes?: string | null };
 type Progress = { downloaded: number; total?: number | null };
-export type UpdateStatus = "idle" | "checking" | "current" | "unavailable" | "available" | "downloading" | "ready" | "error";
+export type UpdateStatus =
+  | "idle"
+  | "checking"
+  | "current"
+  | "unavailable"
+  | "available"
+  | "downloading"
+  | "installing"
+  | "ready"
+  | "error";
 
 export function useUpdater(onAvailable: (version: string) => void) {
   const onAvailableRef = useRef(onAvailable);
@@ -16,6 +25,7 @@ export function useUpdater(onAvailable: (version: string) => void) {
   const [status, setStatus] = useState<UpdateStatus>("idle");
   const [percent, setPercent] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [dismissedVersion, setDismissedVersion] = useState<string | null>(null);
 
   const check = useCallback(async (quiet = false) => {
     if (!isNative) { setStatus("current"); return; }
@@ -25,7 +35,10 @@ export function useUpdater(onAvailable: (version: string) => void) {
       const found = await invoke<UpdateInfo | null>("check_for_update");
       setUpdate(found);
       setStatus(found ? "available" : "current");
-      if (found && quiet) onAvailableRef.current(found.version);
+      if (found) {
+        setDismissedVersion((prev) => (prev === found.version ? (quiet ? prev : null) : null));
+        if (quiet) onAvailableRef.current(found.version);
+      }
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause);
       if (message === "UPDATE_FEED_UNAVAILABLE") {
@@ -45,8 +58,8 @@ export function useUpdater(onAvailable: (version: string) => void) {
     return () => window.clearTimeout(timer);
   }, [check]);
 
-  const download = useCallback(async () => {
-    if (!update || status === "downloading") return;
+  const download = useCallback(async (autoRestart = false) => {
+    if (!update || status === "downloading" || status === "installing") return;
     setStatus("downloading");
     setPercent(0);
     setError(null);
@@ -54,11 +67,16 @@ export function useUpdater(onAvailable: (version: string) => void) {
     try {
       unlisten = await listen<Progress>("update-download-progress", (event) => {
         const { downloaded, total } = event.payload;
-        setPercent(total && total > 0 ? Math.min(100, Math.round(downloaded / total * 100)) : null);
+        setPercent(total && total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : null);
       });
       await invoke("download_update");
       setPercent(100);
-      setStatus("ready");
+      if (autoRestart) {
+        setStatus("installing");
+        await invoke("restart_to_update");
+      } else {
+        setStatus("ready");
+      }
     } catch (cause) {
       setStatus("error");
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -67,10 +85,42 @@ export function useUpdater(onAvailable: (version: string) => void) {
     }
   }, [update, status]);
 
+  const downloadAndRestart = useCallback(async () => {
+    await download(true);
+  }, [download]);
+
   const restart = useCallback(async () => {
-    try { await invoke("restart_to_update"); }
-    catch (cause) { setStatus("error"); setError(cause instanceof Error ? cause.message : String(cause)); }
+    setStatus("installing");
+    try {
+      await invoke("restart_to_update");
+    } catch (cause) {
+      setStatus("error");
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
   }, []);
 
-  return { version, update, status, percent, error, check, download, restart };
+  const dismissModal = useCallback(() => {
+    if (status === "downloading" || status === "installing") return;
+    if (update?.version) setDismissedVersion(update.version);
+  }, [status, update]);
+
+  const modalVisible = Boolean(
+    update &&
+    (status === "available" || status === "downloading" || status === "installing" || status === "ready") &&
+    dismissedVersion !== update.version
+  );
+
+  return {
+    version,
+    update,
+    status,
+    percent,
+    error,
+    modalVisible,
+    check,
+    download: () => download(false),
+    downloadAndRestart,
+    restart,
+    dismissModal,
+  };
 }

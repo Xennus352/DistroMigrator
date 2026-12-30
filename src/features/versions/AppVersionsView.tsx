@@ -198,9 +198,14 @@ export function AppVersionsView({
           </div>
           <div className="settings-update-action">
             {status === "available" && (
-              <button className="button button-primary" onClick={() => void updater.download()}>
-                <ArrowDownIcon size={15} weight="bold" /> {t("Download update")}
+              <button className="button button-primary" onClick={() => void updater.downloadAndRestart()}>
+                <ArrowDownIcon size={15} weight="bold" /> {t("Update & Restart")}
               </button>
+            )}
+            {status === "installing" && (
+              <span className="update-checking">
+                <span /> Restarting…
+              </span>
             )}
             {status === "downloading" && (
               <strong className="update-percent">

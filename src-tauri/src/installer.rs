@@ -120,6 +120,12 @@ fn valid_package_for_manager(manager: &str, name: &str) -> bool {
         }
         "apt" | "dnf" | "zypper" | "apk" | "pacman" | "yay" | "paru" | "xbps" | "choco"
         | "slackware-local" => !name.contains(['@', '/']),
+        "scoop" => {
+            name.len() <= 128
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '/' | '@'))
+        }
         _ => true,
     }
 }
@@ -183,13 +189,18 @@ fn command_plan(manager: &str, packages: &[String]) -> Result<Vec<Vec<String>>, 
         }
         "nix" => {
             for package in packages {
-                plan.push(vec!["profile".into(), "install".into(), format!("nixpkgs#{package}")]);
+                plan.push(vec![
+                    "profile".into(),
+                    "install".into(),
+                    format!("nixpkgs#{package}"),
+                ]);
             }
         }
         "slackware-local" => {
             for package in packages {
-                let archive = crate::packages::slackware_archive_for(package)
-                    .ok_or_else(|| format!("No local Slackware archive was found for `{package}`."))?;
+                let archive = crate::packages::slackware_archive_for(package).ok_or_else(|| {
+                    format!("No local Slackware archive was found for `{package}`.")
+                })?;
                 plan.push(vec![archive.to_string_lossy().into_owned()]);
             }
         }
@@ -237,7 +248,11 @@ fn command_plan(manager: &str, packages: &[String]) -> Result<Vec<Vec<String>>, 
                 ]);
             }
         }
-        "scoop" => return Err("Scoop installation is disabled because its command shim passes arguments through cmd.exe. Use a reviewed native installer outside DistroMigrator.".into()),
+        "scoop" => {
+            for package in packages {
+                plan.push(vec!["install".into(), package.clone()]);
+            }
+        }
         "choco" => {
             for package in packages {
                 plan.push(vec!["install".into(), package.clone(), "-y".into()]);
@@ -438,6 +453,20 @@ async fn verify_installed(manager: &str, name: &str) -> bool {
                         .any(|candidate| candidate.eq_ignore_ascii_case(name))
                 })
         }
+        "scoop" => {
+            let Some(path) = resolve_executable("powershell") else {
+                return false;
+            };
+            let mut command = crate::process::command(path);
+            let output = tokio::time::timeout(
+                Duration::from_secs(30),
+                command
+                    .args(["-NoProfile", "-NonInteractive", "-Command", "scoop export"])
+                    .output(),
+            )
+            .await;
+            matches!(output, Ok(Ok(ref output)) if output.status.success() && String::from_utf8_lossy(&output.stdout).to_ascii_lowercase().contains(&name.to_ascii_lowercase()))
+        }
         "choco" => {
             let Some(path) = resolve_executable("choco") else {
                 return false;
@@ -467,6 +496,25 @@ async fn verify_installed(manager: &str, name: &str) -> bool {
 }
 
 fn executable_for(manager: &str, args: &[String]) -> (String, Vec<String>) {
+    if manager == "scoop" {
+        let joined = args
+            .iter()
+            .map(|a| format!("'{}'", a.replace('\'', "''")))
+            .collect::<Vec<_>>()
+            .join(" ");
+        return (
+            "powershell".into(),
+            vec![
+                "-NoProfile".into(),
+                "-NonInteractive".into(),
+                "-ExecutionPolicy".into(),
+                "Bypass".into(),
+                "-Command".into(),
+                format!("& scoop {joined}"),
+            ],
+        );
+    }
+
     let executable = match manager {
         "apt" => "apt-get".to_string(),
         "xbps" => "xbps-install".to_string(),
@@ -1149,7 +1197,8 @@ mod tests {
         assert!(valid_package_for_manager("emerge", "app-vcs/git"));
         assert!(!valid_package_for_manager("apt", "@world"));
         assert!(!valid_package_for_manager("nix", "github:other/repo"));
-        assert!(command_plan("scoop", &["git".into()]).is_err());
+        assert!(!valid_package_for_manager("scoop", "git;calc"));
+        assert!(command_plan("scoop", &["git".into()]).is_ok());
     }
 
     #[tokio::test]
