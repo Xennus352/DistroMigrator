@@ -56,7 +56,10 @@ async fn read_command_with_timeout(
 fn records(manager: &str, names: Vec<String>) -> Vec<PackageRecord> {
     records_with_versions(
         manager,
-        names.into_iter().map(|name| (name, String::new())).collect(),
+        names
+            .into_iter()
+            .map(|name| (name, String::new()))
+            .collect(),
     )
 }
 
@@ -407,12 +410,23 @@ pub async fn scan_installed_packages(system: &SystemInfo) -> (Vec<PackageRecord>
     let command: Option<(&str, &[&str], &str)> = match family {
         "debian" => Some((
             "dpkg-query",
-            &["-W", "-f=${binary:Package}\\t${Version}\\t${db:Status-Status}\\n"],
+            &[
+                "-W",
+                "-f=${binary:Package}\\t${Version}\\t${db:Status-Status}\\n",
+            ],
             "apt",
         )),
         "arch" => Some(("pacman", &["-Q"], "pacman")),
-        "fedora" => Some(("rpm", &["-qa", "--qf", "%{NAME}\\t%{VERSION}-%{RELEASE}\\n"], "dnf")),
-        "suse" => Some(("rpm", &["-qa", "--qf", "%{NAME}\\t%{VERSION}-%{RELEASE}\\n"], "zypper")),
+        "fedora" => Some((
+            "rpm",
+            &["-qa", "--qf", "%{NAME}\\t%{VERSION}-%{RELEASE}\\n"],
+            "dnf",
+        )),
+        "suse" => Some((
+            "rpm",
+            &["-qa", "--qf", "%{NAME}\\t%{VERSION}-%{RELEASE}\\n"],
+            "zypper",
+        )),
         "alpine" => Some(("apk", &["info", "-v"], "apk")),
         _ => None,
     };
@@ -517,9 +531,10 @@ pub async fn scan_packages(system: &SystemInfo) -> (Vec<PackageRecord>, Vec<Stri
             .any(|manager| manager.id == "choco" && manager.available)
         {
             match read_command("choco", &["list", "--limit-output"]).await {
-                Ok(output) => {
-                    result.extend(records_with_versions("choco", parse_choco_list_with_versions(&output)))
-                }
+                Ok(output) => result.extend(records_with_versions(
+                    "choco",
+                    parse_choco_list_with_versions(&output),
+                )),
                 Err(error) => warnings.push(format!("Chocolatey scan failed: {error}")),
             }
         }
@@ -681,7 +696,12 @@ pub async fn scan_packages(system: &SystemInfo) -> (Vec<PackageRecord>, Vec<Stri
         .iter()
         .any(|manager| manager.id == "flatpak" && manager.available)
     {
-        match read_command("flatpak", &["list", "--app", "--columns=application,version"]).await {
+        match read_command(
+            "flatpak",
+            &["list", "--app", "--columns=application,version"],
+        )
+        .await
+        {
             Ok(output) => result.extend(records_with_versions(
                 "flatpak",
                 parse_tab_version_lines(&output),

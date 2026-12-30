@@ -56,9 +56,9 @@ fn valid_version(version: &str) -> bool {
     !version.is_empty()
         && !version.starts_with('-')
         && version.len() <= 128
-        && version.chars().all(|c| {
-            c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+' | ':' | '~')
-        })
+        && version
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+' | ':' | '~'))
 }
 
 fn valid_package_name(name: &str) -> bool {
@@ -605,6 +605,7 @@ fn command_plan_with_specs(
     Ok(plan)
 }
 
+#[allow(dead_code)]
 pub fn preview_package_install(
     manager: &str,
     packages: &[String],
@@ -679,10 +680,7 @@ async fn stream_output<R>(
     let mut buffer = Vec::<u8>::new();
     let mut last_cr_emit = Instant::now() - Duration::from_secs(1);
 
-    loop {
-        let Ok(read) = reader.read(&mut chunk).await else {
-            break;
-        };
+    while let Ok(read) = reader.read(&mut chunk).await {
         if read == 0 {
             break;
         }
@@ -765,7 +763,8 @@ pub async fn install_packages(
         return Err("Installing system packages requires Polkit (pkexec) on this machine. Install or enable it, then retry.".into());
     }
 
-    let plan = command_plan_with_specs(&request.manager, &request.packages, &request.package_specs)?;
+    let plan =
+        command_plan_with_specs(&request.manager, &request.packages, &request.package_specs)?;
     let plan_length = plan.len();
     let total = request.packages.len() as u32;
     let mut completed = 0;

@@ -79,7 +79,16 @@ pub fn normalize_display_name(raw: &str) -> (String, Option<String>) {
         let lower = last.to_ascii_lowercase();
         if matches!(
             lower.as_str(),
-            "x64" | "x86" | "x86_64" | "arm64" | "64-bit" | "32-bit" | "(x64)" | "(x86)" | "(64-bit)" | "(32-bit)"
+            "x64"
+                | "x86"
+                | "x86_64"
+                | "arm64"
+                | "64-bit"
+                | "32-bit"
+                | "(x64)"
+                | "(x86)"
+                | "(64-bit)"
+                | "(32-bit)"
         ) {
             tokens.pop();
             continue;
@@ -91,10 +100,10 @@ pub fn normalize_display_name(raw: &str) -> (String, Option<String>) {
             }
             tokens.pop();
             // Also strip preceding "version" or "ver"
-            if let Some(&prev) = tokens.last() {
-                if matches!(prev.to_ascii_lowercase().as_str(), "version" | "ver" | "v") {
-                    tokens.pop();
-                }
+            if let Some(&prev) = tokens.last()
+                && matches!(prev.to_ascii_lowercase().as_str(), "version" | "ver" | "v")
+            {
+                tokens.pop();
             }
             continue;
         }
@@ -115,7 +124,15 @@ fn strip_parenthetical_arch_and_version(input: &str, version_out: &mut Option<St
             let lower = inside.to_ascii_lowercase();
             let is_arch = matches!(
                 lower.as_str(),
-                "x64" | "x86" | "arm64" | "64-bit" | "32-bit" | "x86_64" | "user" | "machine" | "system"
+                "x64"
+                    | "x86"
+                    | "arm64"
+                    | "64-bit"
+                    | "32-bit"
+                    | "x86_64"
+                    | "user"
+                    | "machine"
+                    | "system"
             );
             if !is_arch && looks_like_version(inside.trim_start_matches(['v', 'V'])) {
                 if version_out.is_none() {
@@ -158,7 +175,11 @@ fn looks_like_version(token: &str) -> bool {
 /// Step 2: Exclusivity gate. Returns a short reason/OS tag ONLY for packages/apps that are
 /// genuinely exclusive to a single/limited OS, hardware drivers skipped for safety, discontinued,
 /// or the DistroMigrator self-entry.
-pub fn exclusive_os_for(raw_name: &str, source_manager: &str, target: &SystemInfo) -> Option<&'static str> {
+pub fn exclusive_os_for(
+    raw_name: &str,
+    source_manager: &str,
+    target: &SystemInfo,
+) -> Option<&'static str> {
     let lower = raw_name.trim().to_ascii_lowercase();
     let (normalized, _) = normalize_display_name(raw_name);
 
@@ -191,7 +212,10 @@ pub fn exclusive_os_for(raw_name: &str, source_manager: &str, target: &SystemInf
             "nvidia frameview",
             "amd chipset",
         ];
-        if driver_patterns.iter().any(|p| lower.contains(p) || normalized.contains(p)) {
+        if driver_patterns
+            .iter()
+            .any(|p| lower.contains(p) || normalized.contains(p))
+        {
             return Some("Driver");
         }
     }
@@ -288,8 +312,17 @@ pub fn exclusive_os_for(raw_name: &str, source_manager: &str, target: &SystemInf
 
     // macOS-exclusive software
     if target.os != "macOS" {
-        let macos_only = ["xcode", "final cut pro", "logic pro", "keynote", "garageband"];
-        if macos_only.iter().any(|pattern| normalized == *pattern || lower.starts_with(pattern)) {
+        let macos_only = [
+            "xcode",
+            "final cut pro",
+            "logic pro",
+            "keynote",
+            "garageband",
+        ];
+        if macos_only
+            .iter()
+            .any(|pattern| normalized == *pattern || lower.starts_with(pattern))
+        {
             return Some("macOS");
         }
     }
@@ -319,7 +352,10 @@ pub fn exclusive_os_for(raw_name: &str, source_manager: &str, target: &SystemInf
             "pulseaudio",
             "alsa-utils",
         ];
-        if linux_only.iter().any(|pattern| lower == *pattern || lower.starts_with(&format!("{pattern}-"))) {
+        if linux_only
+            .iter()
+            .any(|pattern| lower == *pattern || lower.starts_with(&format!("{pattern}-")))
+        {
             return Some("Linux");
         }
     }
@@ -346,7 +382,15 @@ struct CanonicalApp {
 const CANONICAL_APPS: &[CanonicalApp] = &[
     // Rust / Cargo conversion (explicitly requested: cargo => rust)
     CanonicalApp {
-        aliases: &["cargo", "rust", "rustc", "rustup", "rustlang.rustup", "rustlang.rust.msvc", "rustlang.rust.gnu"],
+        aliases: &[
+            "cargo",
+            "rust",
+            "rustc",
+            "rustup",
+            "rustlang.rustup",
+            "rustlang.rust.msvc",
+            "rustlang.rust.gnu",
+        ],
         debian: Some("cargo"),
         arch: Some("rust"),
         fedora: Some("rust"),
@@ -385,7 +429,14 @@ const CANONICAL_APPS: &[CanonicalApp] = &[
         brew: Some("sevenzip"),
     },
     CanonicalApp {
-        aliases: &["google chrome", "google.chrome", "google.chrome.exe", "google-chrome", "google-chrome-stable", "com.google.chrome"],
+        aliases: &[
+            "google chrome",
+            "google.chrome",
+            "google.chrome.exe",
+            "google-chrome",
+            "google-chrome-stable",
+            "com.google.chrome",
+        ],
         debian: Some("chromium"),
         arch: Some("chromium"),
         fedora: Some("chromium"),
@@ -398,7 +449,13 @@ const CANONICAL_APPS: &[CanonicalApp] = &[
         brew: Some("google-chrome"),
     },
     CanonicalApp {
-        aliases: &["microsoft edge", "microsoft.edge", "microsoft-edge", "microsoft-edge-stable", "com.microsoft.edge"],
+        aliases: &[
+            "microsoft edge",
+            "microsoft.edge",
+            "microsoft-edge",
+            "microsoft-edge-stable",
+            "com.microsoft.edge",
+        ],
         debian: None,
         arch: None,
         fedora: None,
@@ -411,7 +468,12 @@ const CANONICAL_APPS: &[CanonicalApp] = &[
         brew: Some("microsoft-edge"),
     },
     CanonicalApp {
-        aliases: &["firefox", "mozilla firefox", "mozilla.firefox", "org.mozilla.firefox"],
+        aliases: &[
+            "firefox",
+            "mozilla firefox",
+            "mozilla.firefox",
+            "org.mozilla.firefox",
+        ],
         debian: Some("firefox"),
         arch: Some("firefox"),
         fedora: Some("firefox"),
@@ -437,7 +499,13 @@ const CANONICAL_APPS: &[CanonicalApp] = &[
         brew: Some("brave-browser"),
     },
     CanonicalApp {
-        aliases: &["arduino", "arduino ide", "arduinosa.ide.stable", "arduino.ide", "cc.arduino.ide2"],
+        aliases: &[
+            "arduino",
+            "arduino ide",
+            "arduinosa.ide.stable",
+            "arduino.ide",
+            "cc.arduino.ide2",
+        ],
         debian: Some("arduino"),
         arch: Some("arduino-avr-core"),
         fedora: Some("arduino"),
@@ -450,7 +518,14 @@ const CANONICAL_APPS: &[CanonicalApp] = &[
         brew: Some("arduino-ide"),
     },
     CanonicalApp {
-        aliases: &["visual studio code", "vscode", "code", "microsoft visual studio code", "microsoft.visualstudiocode", "com.visualstudio.code"],
+        aliases: &[
+            "visual studio code",
+            "vscode",
+            "code",
+            "microsoft visual studio code",
+            "microsoft.visualstudiocode",
+            "com.visualstudio.code",
+        ],
         debian: Some("code"),
         arch: Some("code"),
         fedora: Some("code"),
@@ -463,7 +538,13 @@ const CANONICAL_APPS: &[CanonicalApp] = &[
         brew: Some("visual-studio-code"),
     },
     CanonicalApp {
-        aliases: &["vlc", "vlc media player", "vlc.vlc", "videolan.vlc", "org.videolan.vlc"],
+        aliases: &[
+            "vlc",
+            "vlc media player",
+            "vlc.vlc",
+            "videolan.vlc",
+            "org.videolan.vlc",
+        ],
         debian: Some("vlc"),
         arch: Some("vlc"),
         fedora: Some("vlc"),
@@ -502,7 +583,12 @@ const CANONICAL_APPS: &[CanonicalApp] = &[
         brew: Some("discord"),
     },
     CanonicalApp {
-        aliases: &["spotify", "spotify.client", "spotify.spotify", "com.spotify.client"],
+        aliases: &[
+            "spotify",
+            "spotify.client",
+            "spotify.spotify",
+            "com.spotify.client",
+        ],
         debian: None,
         arch: None,
         fedora: None,
@@ -515,7 +601,12 @@ const CANONICAL_APPS: &[CanonicalApp] = &[
         brew: Some("spotify"),
     },
     CanonicalApp {
-        aliases: &["github desktop", "github.desktop", "github-desktop", "io.github.shiftey.desktop"],
+        aliases: &[
+            "github desktop",
+            "github.desktop",
+            "github-desktop",
+            "io.github.shiftey.desktop",
+        ],
         debian: None,
         arch: None,
         fedora: None,
@@ -528,7 +619,17 @@ const CANONICAL_APPS: &[CanonicalApp] = &[
         brew: Some("github"),
     },
     CanonicalApp {
-        aliases: &["python", "python3", "python 3", "python.python", "python.python.3", "python.python.3.11", "python.python.3.12", "python.python.3.13", "python.python.3.14"],
+        aliases: &[
+            "python",
+            "python3",
+            "python 3",
+            "python.python",
+            "python.python.3",
+            "python.python.3.11",
+            "python.python.3.12",
+            "python.python.3.13",
+            "python.python.3.14",
+        ],
         debian: Some("python3"),
         arch: Some("python"),
         fedora: Some("python3"),
@@ -554,7 +655,13 @@ const CANONICAL_APPS: &[CanonicalApp] = &[
         brew: Some("python"),
     },
     CanonicalApp {
-        aliases: &["node.js", "nodejs", "node", "openjs.nodejs", "openjs.nodejs.lts"],
+        aliases: &[
+            "node.js",
+            "nodejs",
+            "node",
+            "openjs.nodejs",
+            "openjs.nodejs.lts",
+        ],
         debian: Some("nodejs"),
         arch: Some("nodejs"),
         fedora: Some("nodejs"),
@@ -567,7 +674,12 @@ const CANONICAL_APPS: &[CanonicalApp] = &[
         brew: Some("node"),
     },
     CanonicalApp {
-        aliases: &["docker", "docker.io", "docker desktop", "docker.dockerdesktop"],
+        aliases: &[
+            "docker",
+            "docker.io",
+            "docker desktop",
+            "docker.dockerdesktop",
+        ],
         debian: Some("docker.io"),
         arch: Some("docker"),
         fedora: Some("docker"),
@@ -593,7 +705,11 @@ const CANONICAL_APPS: &[CanonicalApp] = &[
         brew: Some("gimp"),
     },
     CanonicalApp {
-        aliases: &["blender", "blenderfoundation.blender", "org.blender.blender"],
+        aliases: &[
+            "blender",
+            "blenderfoundation.blender",
+            "org.blender.blender",
+        ],
         debian: Some("blender"),
         arch: Some("blender"),
         fedora: Some("blender"),
@@ -606,7 +722,12 @@ const CANONICAL_APPS: &[CanonicalApp] = &[
         brew: Some("blender"),
     },
     CanonicalApp {
-        aliases: &["obs studio", "obs-studio", "obsproject.obsstudio", "com.obsproject.studio"],
+        aliases: &[
+            "obs studio",
+            "obs-studio",
+            "obsproject.obsstudio",
+            "com.obsproject.studio",
+        ],
         debian: Some("obs-studio"),
         arch: Some("obs-studio"),
         fedora: Some("obs-studio"),
@@ -619,7 +740,12 @@ const CANONICAL_APPS: &[CanonicalApp] = &[
         brew: Some("obs"),
     },
     CanonicalApp {
-        aliases: &["libreoffice", "the document foundation libreoffice", "thedocumentfoundation.libreoffice", "org.libreoffice.libreoffice"],
+        aliases: &[
+            "libreoffice",
+            "the document foundation libreoffice",
+            "thedocumentfoundation.libreoffice",
+            "org.libreoffice.libreoffice",
+        ],
         debian: Some("libreoffice"),
         arch: Some("libreoffice-fresh"),
         fedora: Some("libreoffice"),
@@ -632,7 +758,13 @@ const CANONICAL_APPS: &[CanonicalApp] = &[
         brew: Some("libreoffice"),
     },
     CanonicalApp {
-        aliases: &["telegram", "telegram desktop", "telegram-desktop", "telegram.telegramdesktop", "org.telegram.desktop"],
+        aliases: &[
+            "telegram",
+            "telegram desktop",
+            "telegram-desktop",
+            "telegram.telegramdesktop",
+            "org.telegram.desktop",
+        ],
         debian: Some("telegram-desktop"),
         arch: Some("telegram-desktop"),
         fedora: Some("telegram-desktop"),
@@ -684,7 +816,12 @@ const CANONICAL_APPS: &[CanonicalApp] = &[
         brew: Some("steam"),
     },
     CanonicalApp {
-        aliases: &["filezilla", "filezilla client", "timkosse.filezilla.client", "org.filezillaproject.filezilla"],
+        aliases: &[
+            "filezilla",
+            "filezilla client",
+            "timkosse.filezilla.client",
+            "org.filezillaproject.filezilla",
+        ],
         debian: Some("filezilla"),
         arch: Some("filezilla"),
         fedora: Some("filezilla"),
@@ -697,7 +834,11 @@ const CANONICAL_APPS: &[CanonicalApp] = &[
         brew: Some("filezilla"),
     },
     CanonicalApp {
-        aliases: &["qbittorrent", "qbittorrent.qbittorrent", "org.qbittorrent.qbittorrent"],
+        aliases: &[
+            "qbittorrent",
+            "qbittorrent.qbittorrent",
+            "org.qbittorrent.qbittorrent",
+        ],
         debian: Some("qbittorrent"),
         arch: Some("qbittorrent"),
         fedora: Some("qbittorrent"),
@@ -710,7 +851,12 @@ const CANONICAL_APPS: &[CanonicalApp] = &[
         brew: Some("qbittorrent"),
     },
     CanonicalApp {
-        aliases: &["thunderbird", "mozilla thunderbird", "mozilla.thunderbird", "org.mozilla.thunderbird"],
+        aliases: &[
+            "thunderbird",
+            "mozilla thunderbird",
+            "mozilla.thunderbird",
+            "org.mozilla.thunderbird",
+        ],
         debian: Some("thunderbird"),
         arch: Some("thunderbird"),
         fedora: Some("thunderbird"),
@@ -723,7 +869,11 @@ const CANONICAL_APPS: &[CanonicalApp] = &[
         brew: Some("thunderbird"),
     },
     CanonicalApp {
-        aliases: &["keepassxc", "keepassxcteam.keepassxc", "org.keepassxc.keepassxc"],
+        aliases: &[
+            "keepassxc",
+            "keepassxcteam.keepassxc",
+            "org.keepassxc.keepassxc",
+        ],
         debian: Some("keepassxc"),
         arch: Some("keepassxc"),
         fedora: Some("keepassxc"),
@@ -814,7 +964,12 @@ const CANONICAL_APPS: &[CanonicalApp] = &[
         brew: Some("vim"),
     },
     CanonicalApp {
-        aliases: &["ripgrep", "burnt-sushi.ripgrep", "burntsushi.ripgrep.msvc", "burntsushi.ripgrep.gnu"],
+        aliases: &[
+            "ripgrep",
+            "burnt-sushi.ripgrep",
+            "burntsushi.ripgrep.msvc",
+            "burntsushi.ripgrep.gnu",
+        ],
         debian: Some("ripgrep"),
         arch: Some("ripgrep"),
         fedora: Some("ripgrep"),
@@ -1139,7 +1294,12 @@ const CANONICAL_APPS: &[CanonicalApp] = &[
         brew: Some("postgresql"),
     },
     CanonicalApp {
-        aliases: &["zotero", "digital scholar zotero", "digitalscholar.zotero", "org.zotero.zotero"],
+        aliases: &[
+            "zotero",
+            "digital scholar zotero",
+            "digitalscholar.zotero",
+            "org.zotero.zotero",
+        ],
         debian: None,
         arch: None,
         fedora: None,
@@ -1152,7 +1312,12 @@ const CANONICAL_APPS: &[CanonicalApp] = &[
         brew: Some("zotero"),
     },
     CanonicalApp {
-        aliases: &["signal", "signal desktop", "openwhispersystems.signal", "org.signal.signal"],
+        aliases: &[
+            "signal",
+            "signal desktop",
+            "openwhispersystems.signal",
+            "org.signal.signal",
+        ],
         debian: None,
         arch: Some("signal-desktop"),
         fedora: None,
@@ -1217,7 +1382,12 @@ const CANONICAL_APPS: &[CanonicalApp] = &[
         brew: Some("viber"),
     },
     CanonicalApp {
-        aliases: &["microsoft teams", "microsoft.teams", "microsoft.teams.free", "teams-for-linux"],
+        aliases: &[
+            "microsoft teams",
+            "microsoft.teams",
+            "microsoft.teams.free",
+            "teams-for-linux",
+        ],
         debian: None,
         arch: None,
         fedora: None,
@@ -1282,18 +1452,18 @@ fn resolve_canonical_for_target(
     target: &SystemInfo,
 ) -> Option<(String, String, bool, Option<String>)> {
     if target.os == "Windows" {
-        if let Some(id) = app.winget {
-            if available(target, "winget") {
-                return Some(("winget".into(), id.into(), true, None));
-            }
+        if let Some(id) = app.winget
+            && available(target, "winget")
+        {
+            return Some(("winget".into(), id.into(), true, None));
         }
         return None;
     }
     if target.os == "macOS" {
-        if let Some(pkg) = app.brew {
-            if available(target, "brew") {
-                return Some(("brew".into(), pkg.into(), true, None));
-            }
+        if let Some(pkg) = app.brew
+            && available(target, "brew")
+        {
+            return Some(("brew".into(), pkg.into(), true, None));
         }
         return None;
     }
@@ -1314,17 +1484,16 @@ fn resolve_canonical_for_target(
     };
 
     // On Arch Linux, prefer yay/paru for AUR-packaged apps when an AUR helper is installed.
-    if family == "arch" {
-        if let Some(aur_pkg) = aur_package_for(app) {
-            if let Some(helper) = aur_helper(target) {
-                return Some((
-                    helper.into(),
-                    aur_pkg.into(),
-                    true,
-                    Some(format!("Mapped to AUR package `{aur_pkg}` via `{helper}`.")),
-                ));
-            }
-        }
+    if family == "arch"
+        && let Some(aur_pkg) = aur_package_for(app)
+        && let Some(helper) = aur_helper(target)
+    {
+        return Some((
+            helper.into(),
+            aur_pkg.into(),
+            true,
+            Some(format!("Mapped to AUR package `{aur_pkg}` via `{helper}`.")),
+        ));
     }
 
     // Prefer native system package manager if available and mapped
@@ -1338,41 +1507,41 @@ fn resolve_canonical_for_target(
         _ => None,
     };
 
-    if let Some((mgr, Some(pkg))) = native_pair {
-        if available(target, mgr) {
-            return Some((mgr.into(), pkg.into(), true, equivalent_note));
-        }
+    if let Some((mgr, Some(pkg))) = native_pair
+        && available(target, mgr)
+    {
+        return Some((mgr.into(), pkg.into(), true, equivalent_note));
     }
 
     // Fallback to Flatpak or Snap if installed on target
-    if let Some(id) = app.flatpak {
-        if available(target, "flatpak") {
-            return Some(("flatpak".into(), id.into(), true, equivalent_note));
-        }
+    if let Some(id) = app.flatpak
+        && available(target, "flatpak")
+    {
+        return Some(("flatpak".into(), id.into(), true, equivalent_note));
     }
-    if let Some(pkg) = app.snap {
-        if available(target, "snap") {
-            return Some(("snap".into(), pkg.into(), true, equivalent_note));
-        }
+    if let Some(pkg) = app.snap
+        && available(target, "snap")
+    {
+        return Some(("snap".into(), pkg.into(), true, equivalent_note));
     }
-    if let Some(pkg) = app.brew {
-        if available(target, "brew") {
-            return Some(("brew".into(), pkg.into(), true, equivalent_note));
-        }
+    if let Some(pkg) = app.brew
+        && available(target, "brew")
+    {
+        return Some(("brew".into(), pkg.into(), true, equivalent_note));
     }
 
     // On Arch Linux without yay/paru and without pacman/flatpak fallback, surface in a dedicated AUR group
-    if family == "arch" {
-        if let Some(aur_pkg) = aur_package_for(app) {
-            return Some((
-                "aur (requires yay/paru)".into(),
-                aur_pkg.into(),
-                false,
-                Some(format!(
-                    "Available in AUR as `{aur_pkg}`. Install `yay` or `paru` to enable installation."
-                )),
-            ));
-        }
+    if family == "arch"
+        && let Some(aur_pkg) = aur_package_for(app)
+    {
+        return Some((
+            "aur (requires yay/paru)".into(),
+            aur_pkg.into(),
+            false,
+            Some(format!(
+                "Available in AUR as `{aur_pkg}`. Install `yay` or `paru` to enable installation."
+            )),
+        ));
     }
 
     None
@@ -1577,7 +1746,9 @@ fn dedup_identity_key(raw: &str, normalized: &str) -> String {
     }
 }
 
-fn deduplicate_document_packages(document: &BackupDocument) -> Vec<(String, PackageRecord, String)> {
+fn deduplicate_document_packages(
+    document: &BackupDocument,
+) -> Vec<(String, PackageRecord, String)> {
     // Preserve insertion order while collapsing duplicate display-name + winget/choco entries
     let mut order: Vec<String> = Vec::new();
     let mut entries: HashMap<String, (String, PackageRecord, String)> = HashMap::new();
@@ -1606,7 +1777,10 @@ fn deduplicate_document_packages(document: &BackupDocument) -> Vec<(String, Pack
                 }
             } else {
                 order.push(key.clone());
-                entries.insert(key, (group.manager.clone(), package.clone(), imported_version));
+                entries.insert(
+                    key,
+                    (group.manager.clone(), package.clone(), imported_version),
+                );
             }
         }
     }
@@ -1633,7 +1807,11 @@ pub fn prepare_restore(document: &BackupDocument, target: &SystemInfo) -> Restor
                 original_name: package.name.clone(),
                 target_name: package.name.clone(),
                 source_manager: group_manager.clone(),
-                target_manager: if is_self { "this app".into() } else { String::new() },
+                target_manager: if is_self {
+                    "this app".into()
+                } else {
+                    String::new()
+                },
                 supported: false,
                 selected: false,
                 installed: if is_self { Some(true) } else { None },
@@ -1702,52 +1880,48 @@ pub fn prepare_restore(document: &BackupDocument, target: &SystemInfo) -> Restor
             ) && available(target, &group_manager);
 
             if !same_portable {
-                let gentoo_blocked = target
-                    .distro
-                    .as_ref()
-                    .is_some_and(|d| d.family == "gentoo")
+                let gentoo_blocked = target.distro.as_ref().is_some_and(|d| d.family == "gentoo")
                     && group_manager != "emerge"
                     && !available(target, "flatpak")
                     && !available(target, "snap");
 
-                if !gentoo_blocked {
-                    if let Some((mapped_mgr, mapped_name, is_supported, custom_note)) =
+                if !gentoo_blocked
+                    && let Some((mapped_mgr, mapped_name, is_supported, custom_note)) =
                         resolve_canonical_for_target(canonical, target)
-                    {
-                        let converted = mapped_name != package.name || mapped_mgr != group_manager;
-                        let warning = custom_note.or_else(|| {
-                            converted.then(|| {
-                                format!(
-                                    "Converted `{}` ({}) -> `{}` ({}).",
-                                    package.name, group_manager, mapped_name, mapped_mgr
-                                )
-                            })
-                        });
-                        let status = if !is_supported {
-                            "aur-helper-required"
-                        } else if converted {
-                            "convertible"
-                        } else {
-                            "available"
-                        };
-                        items.push(RestoreItem {
-                            original_name: package.name.clone(),
-                            target_name: mapped_name,
-                            source_manager: group_manager.clone(),
-                            target_manager: mapped_mgr,
-                            supported: is_supported,
-                            selected: false,
-                            installed: None,
-                            warning,
-                            imported_version,
-                            installed_version: None,
-                            latest_version: None,
-                            update_available: false,
-                            resolution_status: status.into(),
-                            exclusive_os: None,
-                        });
-                        continue;
-                    }
+                {
+                    let converted = mapped_name != package.name || mapped_mgr != group_manager;
+                    let warning = custom_note.or_else(|| {
+                        converted.then(|| {
+                            format!(
+                                "Converted `{}` ({}) -> `{}` ({}).",
+                                package.name, group_manager, mapped_name, mapped_mgr
+                            )
+                        })
+                    });
+                    let status = if !is_supported {
+                        "aur-helper-required"
+                    } else if converted {
+                        "convertible"
+                    } else {
+                        "available"
+                    };
+                    items.push(RestoreItem {
+                        original_name: package.name.clone(),
+                        target_name: mapped_name,
+                        source_manager: group_manager.clone(),
+                        target_manager: mapped_mgr,
+                        supported: is_supported,
+                        selected: false,
+                        installed: None,
+                        warning,
+                        imported_version,
+                        installed_version: None,
+                        latest_version: None,
+                        update_available: false,
+                        resolution_status: status.into(),
+                        exclusive_os: None,
+                    });
+                    continue;
                 }
             }
         }
@@ -1769,7 +1943,8 @@ pub fn prepare_restore(document: &BackupDocument, target: &SystemInfo) -> Restor
                 selected: false,
                 installed: None,
                 warning: Some(if group_manager == "windows-inventory" {
-                    "No verified cross-OS package mapping was found for this Windows display name.".into()
+                    "No verified cross-OS package mapping was found for this Windows display name."
+                        .into()
                 } else {
                     format!(
                         "Install `{}` on the target system or enable cross-OS mapping.",
@@ -1846,7 +2021,12 @@ pub fn prepare_restore(document: &BackupDocument, target: &SystemInfo) -> Restor
             installed_version: None,
             latest_version: None,
             update_available: false,
-            resolution_status: if converted { "convertible" } else { "available" }.into(),
+            resolution_status: if converted {
+                "convertible"
+            } else {
+                "available"
+            }
+            .into(),
             exclusive_os: None,
         });
     }
@@ -2084,31 +2264,29 @@ pub async fn verify_and_enrich_restore(
     }
 
     // Step 5 (optional): Online Repology fallback for remaining unmapped non-exclusive items
-    if allow_online_lookup {
-        if let Some(ref mgr) = preferred_mgr {
-            let mut online_checked = 0usize;
-            for item in &mut preview.items {
-                if online_checked >= 15 {
-                    break;
-                }
-                if !item.supported
-                    && item.exclusive_os.is_none()
-                    && item.resolution_status != "aur-helper-required"
-                {
-                    let (norm, _) = normalize_display_name(&item.original_name);
-                    let slug = norm.replace(' ', "-");
-                    if !slug.is_empty() {
-                        online_checked += 1;
-                        if let Some(mapped) = query_repology_mapping(&slug, target_family).await {
-                            item.target_manager = mgr.clone();
-                            item.target_name = mapped.clone();
-                            item.supported = true;
-                            item.resolution_status = "convertible".into();
-                            item.warning = Some(format!(
-                                "Mapped `{}` -> `{}` via Repology lookup.",
-                                item.original_name, mapped
-                            ));
-                        }
+    if allow_online_lookup && let Some(ref mgr) = preferred_mgr {
+        let mut online_checked = 0usize;
+        for item in &mut preview.items {
+            if online_checked >= 15 {
+                break;
+            }
+            if !item.supported
+                && item.exclusive_os.is_none()
+                && item.resolution_status != "aur-helper-required"
+            {
+                let (norm, _) = normalize_display_name(&item.original_name);
+                let slug = norm.replace(' ', "-");
+                if !slug.is_empty() {
+                    online_checked += 1;
+                    if let Some(mapped) = query_repology_mapping(&slug, target_family).await {
+                        item.target_manager = mgr.clone();
+                        item.target_name = mapped.clone();
+                        item.supported = true;
+                        item.resolution_status = "convertible".into();
+                        item.warning = Some(format!(
+                            "Mapped `{}` -> `{}` via Repology lookup.",
+                            item.original_name, mapped
+                        ));
                     }
                 }
             }
@@ -2149,7 +2327,9 @@ pub async fn verify_and_enrich_restore(
     // Step 6: Apply latest_version, update_available, and route unverified cross-OS items strictly to unavailable
     for item in &mut preview.items {
         if !item.supported {
-            if item.resolution_status == "aur-helper-required" || item.resolution_status == "self-app" {
+            if item.resolution_status == "aur-helper-required"
+                || item.resolution_status == "self-app"
+            {
                 continue;
             }
             item.target_manager.clear();
@@ -2239,20 +2419,65 @@ mod tests {
                 BackupPackageGroup {
                     manager: "windows-inventory".into(),
                     packages: vec![
-                        PackageRecord { name: "7-Zip 19.00 (x64)".into(), version: "19.00".into(), manager: "windows-inventory".into(), explicitly_installed: true },
-                        PackageRecord { name: "CCleaner 7".into(), version: "7.0".into(), manager: "windows-inventory".into(), explicitly_installed: true },
-                        PackageRecord { name: "Viber".into(), version: "20.0".into(), manager: "windows-inventory".into(), explicitly_installed: true },
-                        PackageRecord { name: "WinRAR 5.61 (64-bit)".into(), version: "5.61".into(), manager: "windows-inventory".into(), explicitly_installed: true },
+                        PackageRecord {
+                            name: "7-Zip 19.00 (x64)".into(),
+                            version: "19.00".into(),
+                            manager: "windows-inventory".into(),
+                            explicitly_installed: true,
+                        },
+                        PackageRecord {
+                            name: "CCleaner 7".into(),
+                            version: "7.0".into(),
+                            manager: "windows-inventory".into(),
+                            explicitly_installed: true,
+                        },
+                        PackageRecord {
+                            name: "Viber".into(),
+                            version: "20.0".into(),
+                            manager: "windows-inventory".into(),
+                            explicitly_installed: true,
+                        },
+                        PackageRecord {
+                            name: "WinRAR 5.61 (64-bit)".into(),
+                            version: "5.61".into(),
+                            manager: "windows-inventory".into(),
+                            explicitly_installed: true,
+                        },
                     ],
                 },
                 BackupPackageGroup {
                     manager: "winget".into(),
                     packages: vec![
-                        PackageRecord { name: "7zip.7zip".into(), version: String::new(), manager: "winget".into(), explicitly_installed: true },
-                        PackageRecord { name: "Piriform.CCleaner".into(), version: String::new(), manager: "winget".into(), explicitly_installed: true },
-                        PackageRecord { name: "Rakuten.Viber".into(), version: String::new(), manager: "winget".into(), explicitly_installed: true },
-                        PackageRecord { name: "RARLab.WinRAR".into(), version: String::new(), manager: "winget".into(), explicitly_installed: true },
-                        PackageRecord { name: "Microsoft.WindowsTerminal".into(), version: String::new(), manager: "winget".into(), explicitly_installed: true },
+                        PackageRecord {
+                            name: "7zip.7zip".into(),
+                            version: String::new(),
+                            manager: "winget".into(),
+                            explicitly_installed: true,
+                        },
+                        PackageRecord {
+                            name: "Piriform.CCleaner".into(),
+                            version: String::new(),
+                            manager: "winget".into(),
+                            explicitly_installed: true,
+                        },
+                        PackageRecord {
+                            name: "Rakuten.Viber".into(),
+                            version: String::new(),
+                            manager: "winget".into(),
+                            explicitly_installed: true,
+                        },
+                        PackageRecord {
+                            name: "RARLab.WinRAR".into(),
+                            version: String::new(),
+                            manager: "winget".into(),
+                            explicitly_installed: true,
+                        },
+                        PackageRecord {
+                            name: "Microsoft.WindowsTerminal".into(),
+                            version: String::new(),
+                            manager: "winget".into(),
+                            explicitly_installed: true,
+                        },
                     ],
                 },
             ],
@@ -2262,15 +2487,47 @@ mod tests {
 
         let with_yay = prepare_restore(&doc, &arch_with_yay);
         assert_eq!(with_yay.items.len(), 5);
-        assert_eq!(with_yay.items.iter().find(|i| i.target_name == "7zip").unwrap().imported_version, "19.00");
-        let viber_yay = with_yay.items.iter().find(|i| i.target_name == "viber").unwrap();
+        assert_eq!(
+            with_yay
+                .items
+                .iter()
+                .find(|i| i.target_name == "7zip")
+                .unwrap()
+                .imported_version,
+            "19.00"
+        );
+        let viber_yay = with_yay
+            .items
+            .iter()
+            .find(|i| i.target_name == "viber")
+            .unwrap();
         assert_eq!(viber_yay.target_manager, "yay");
         assert!(viber_yay.supported);
-        assert_eq!(with_yay.items.iter().find(|i| i.target_name == "unrar").unwrap().target_manager, "pacman");
-        assert_eq!(with_yay.items.iter().find(|i| i.target_name == "alacritty").unwrap().target_manager, "pacman");
+        assert_eq!(
+            with_yay
+                .items
+                .iter()
+                .find(|i| i.target_name == "unrar")
+                .unwrap()
+                .target_manager,
+            "pacman"
+        );
+        assert_eq!(
+            with_yay
+                .items
+                .iter()
+                .find(|i| i.target_name == "alacritty")
+                .unwrap()
+                .target_manager,
+            "pacman"
+        );
 
         let without_yay = prepare_restore(&doc, &arch_no_yay);
-        let viber_aur = without_yay.items.iter().find(|i| i.target_name == "viber").unwrap();
+        let viber_aur = without_yay
+            .items
+            .iter()
+            .find(|i| i.target_name == "viber")
+            .unwrap();
         assert_eq!(viber_aur.target_manager, "aur (requires yay/paru)");
         assert!(!viber_aur.supported);
         assert_eq!(viber_aur.resolution_status, "aur-helper-required");
@@ -2305,7 +2562,7 @@ mod tests {
         assert_eq!(result.items[0].imported_version, "19.00");
 
         assert!(result.items[1].supported);
-        assert_eq!(result.items[2].supported, true);
+        assert!(result.items[2].supported);
         assert_eq!(result.items[2].target_name, "arduino");
 
         assert!(!result.items[3].supported);
@@ -2498,7 +2755,14 @@ mod tests {
             preview("scoop", &["git"], &windows).items[0].target_name,
             "Git.Git"
         );
-        assert!(exclusive_os_for("DriverSetupUtility", "windows-inventory", &target("Linux", "debian", &["apt"])).is_some());
+        assert!(
+            exclusive_os_for(
+                "DriverSetupUtility",
+                "windows-inventory",
+                &target("Linux", "debian", &["apt"])
+            )
+            .is_some()
+        );
     }
 
     #[test]

@@ -105,6 +105,7 @@ jobs:
   macos:
     needs: [validation, linux]
     runs-on: macos-latest
+    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:

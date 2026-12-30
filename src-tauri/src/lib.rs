@@ -13,9 +13,7 @@ mod system;
 mod uninstall;
 mod updates;
 
-use installer::{
-    InstallCoordinator, install_packages, preview_package_install_with_specs,
-};
+use installer::{InstallCoordinator, install_packages, preview_package_install_with_specs};
 use markdown::{build_backup_markdown, parse_backup_markdown, read_backup_file, write_backup_file};
 use models::{
     AppBuildInfo, BackupDocument, CommandPreview, InstallRequest, InstallSummary,
@@ -205,7 +203,8 @@ fn get_app_build_info() -> AppBuildInfo {
             (
                 fmt,
                 !cfg!(debug_assertions),
-                "Launches the official Windows uninstaller while keeping your exported backups.".to_string(),
+                "Launches the official Windows uninstaller while keeping your exported backups."
+                    .to_string(),
             )
         }
         #[cfg(target_os = "macos")]
@@ -234,7 +233,8 @@ fn get_app_build_info() -> AppBuildInfo {
             } else if std::path::Path::new("/var/lib/dpkg/info/distromigrator.list").exists() {
                 "Run `sudo apt remove distromigrator` to uninstall cleanly while keeping your backups.".to_string()
             } else {
-                "Remove DistroMigrator using your Linux package manager (e.g. apt, dnf, or pacman).".to_string()
+                "Remove DistroMigrator using your Linux package manager (e.g. apt, dnf, or pacman)."
+                    .to_string()
             };
             (fmt, false, hint)
         }
