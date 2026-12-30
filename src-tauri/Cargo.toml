@@ -1,6 +1,6 @@
 [package]
 name = "distromigrator"
-version = "0.3.2"
+version = "0.3.3"
 description = "Cross-platform package, runtime, and configuration migrator"
 authors = ["Xennus352"]
 license = "Apache-2.0"

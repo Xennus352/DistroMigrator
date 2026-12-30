@@ -195,12 +195,13 @@ export function RestoreView({ targetSystem }: { targetSystem: SystemInfo | null 
       if (!isItemSelectable(item) || !selected.has(itemKey(item))) continue;
       const entry = groups.get(item.targetManager) ?? { names: [], specs: [] };
       if (!entry.names.includes(item.targetName)) {
-        const mode = effectiveVersionMode(item);
+        const crossManager = item.sourceManager !== item.targetManager;
+        const mode = crossManager ? "latest" : effectiveVersionMode(item);
         entry.names.push(item.targetName);
         entry.specs.push({
           name: item.targetName,
-          version: mode === "exact" && item.importedVersion ? item.importedVersion : null,
-          useLatest: mode === "latest" || item.installed === true,
+          version: !crossManager && mode === "exact" && item.importedVersion ? item.importedVersion : null,
+          useLatest: crossManager || mode === "latest" || item.installed === true,
         });
       }
       groups.set(item.targetManager, entry);
@@ -389,12 +390,13 @@ export function RestoreView({ targetSystem }: { targetSystem: SystemInfo | null 
     for (const item of chosenItems) {
       if (seen.has(item.targetName)) continue;
       seen.add(item.targetName);
-      const mode = effectiveVersionMode(item);
+      const crossManager = item.sourceManager !== item.targetManager;
+      const mode = crossManager ? "latest" : effectiveVersionMode(item);
       packages.push(item.targetName);
       specs.push({
         name: item.targetName,
-        version: mode === "exact" && item.importedVersion ? item.importedVersion : null,
-        useLatest: mode === "latest" || item.installed === true,
+        version: !crossManager && mode === "exact" && item.importedVersion ? item.importedVersion : null,
+        useLatest: crossManager || mode === "latest" || item.installed === true,
       });
     }
     if (!packages.length) return;

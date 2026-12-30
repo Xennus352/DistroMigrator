@@ -95,12 +95,19 @@ export function DynamicIslandProvider({ children }: { children: ReactNode }) {
     setNotices((current) =>
       current.map((notice) => (notice.id === id ? { ...notice, ...patch } : notice)),
     );
-    setActivities((current) => {
-      const notice = notices.find((item) => item.id === id);
-      if (!notice) return current;
-      return current.map((item) => item.id === id ? { ...item, kind: patch.kind ?? item.kind, title: patch.title ?? item.title, message: patch.message ?? item.message, createdAt: notice.createdAt } : item);
-    });
-  }, [notices]);
+    setActivities((current) =>
+      current.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              kind: patch.kind ?? item.kind,
+              title: patch.title ?? item.title,
+              message: patch.message ?? item.message,
+            }
+          : item,
+      ),
+    );
+  }, []);
 
   useEffect(() => {
     try { localStorage.setItem("distromigrator-activity-v1", JSON.stringify(activities)); }

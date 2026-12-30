@@ -61,6 +61,26 @@ fn valid_version(version: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+' | ':' | '~'))
 }
 
+fn valid_winget_version(version: &str) -> bool {
+    if !valid_version(version) {
+        return false;
+    }
+    // Reject Linux/Debian/RPM distro-specific version strings (e.g. 7:8.0.1-3ubuntu2, 4.2.3-2ubuntu2, 1.0+dfsg)
+    if version.contains([':', '~', '+']) {
+        return false;
+    }
+    let lower = version.to_ascii_lowercase();
+    if ["ubuntu", "debian", "dfsg", "build", "deb", ".fc", ".el"]
+        .iter()
+        .any(|marker| lower.contains(marker))
+    {
+        return false;
+    }
+    version
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+}
+
 fn valid_package_name(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with('-')
@@ -385,9 +405,39 @@ async fn verify_installed(manager: &str, name: &str) -> bool {
             .await;
             matches!(output, Ok(Ok(ref output)) if output.status.success() && crate::packages::parse_nix_profile(&String::from_utf8_lossy(&output.stdout)).is_ok_and(|names| names.iter().any(|candidate| candidate == name)))
         }
-        "winget" => crate::packages::scan_winget_packages()
-            .await
-            .is_ok_and(|names| names.iter().any(|candidate| candidate == name)),
+        "winget" => {
+            if let Some(path) = resolve_executable("winget") {
+                let mut command = crate::process::command(path);
+                let output = tokio::time::timeout(
+                    Duration::from_secs(30),
+                    command
+                        .args([
+                            "list",
+                            "--id",
+                            name,
+                            "--exact",
+                            "--accept-source-agreements",
+                        ])
+                        .output(),
+                )
+                .await;
+                if let Ok(Ok(output)) = output
+                    && output.status.success()
+                    && String::from_utf8_lossy(&output.stdout)
+                        .to_ascii_lowercase()
+                        .contains(&name.to_ascii_lowercase())
+                {
+                    return true;
+                }
+            }
+            crate::packages::scan_winget_packages()
+                .await
+                .is_ok_and(|names| {
+                    names
+                        .iter()
+                        .any(|candidate| candidate.eq_ignore_ascii_case(name))
+                })
+        }
         "choco" => {
             let Some(path) = resolve_executable("choco") else {
                 return false;
@@ -531,7 +581,9 @@ fn command_plan_with_specs(
                     "--source".into(),
                     "winget".into(),
                 ];
-                if let Some(ver) = pinned_version(pkg) {
+                if let Some(ver) = pinned_version(pkg)
+                    && valid_winget_version(&ver)
+                {
                     args.push("--version".into());
                     args.push(ver);
                 }
@@ -988,10 +1040,36 @@ pub async fn install_packages(
             } else {
                 &request.packages[command_index..command_index + 1]
             };
+            let mut all_verified = !names.is_empty();
             for name in names {
-                if !verified.contains(name) && verify_installed(&request.manager, name).await {
-                    verified.push(name.clone());
+                if verified.contains(name) || verify_installed(&request.manager, name).await {
+                    if !verified.contains(name) {
+                        verified.push(name.clone());
+                    }
+                } else {
+                    all_verified = false;
                 }
+            }
+            // WinGet returns non-zero (e.g. 0x8A15002B / -1978335189) when the package is already
+            // installed with no newer upgrade available. If verification confirms it is installed,
+            // treat this step as succeeded rather than failing the restore.
+            if request.manager == "winget" && all_verified {
+                completed = if plan_length == 1 {
+                    total
+                } else {
+                    (completed + 1).min(total)
+                };
+                last_message = "Already installed and verified via WinGet.".into();
+                emit_line(
+                    &app,
+                    &request,
+                    &package_label,
+                    "succeeded",
+                    &last_message,
+                    completed,
+                )
+                .await;
+                continue;
             }
             last_message = match code {
                 Some(code) => format!("The package manager exited with code {code}."),
@@ -1105,5 +1183,25 @@ mod tests {
         assert!(!partial.succeeded);
         let cancelled = super::failed_summary(&request, "Installation cancelled.", None, &[]);
         assert_eq!(cancelled.status, "cancelled");
+    }
+
+    #[test]
+    fn winget_rejects_linux_distro_version_strings() {
+        assert!(!super::valid_winget_version("7:8.0.1-3ubuntu2"));
+        assert!(!super::valid_winget_version("4.2.3-2ubuntu2"));
+        assert!(!super::valid_winget_version(
+            "22.22.1+dfsg+~cs22.19.15-1ubuntu1"
+        ));
+        assert!(super::valid_winget_version("4.2.3"));
+        assert!(super::valid_winget_version("22.22.1"));
+
+        let specs = vec![crate::models::PackageInstallSpec {
+            name: "Kitware.CMake".into(),
+            version: Some("4.2.3-2ubuntu2".into()),
+            use_latest: false,
+        }];
+        let plan =
+            super::command_plan_with_specs("winget", &["Kitware.CMake".into()], &specs).unwrap();
+        assert!(!plan[0].iter().any(|arg| arg == "--version"));
     }
 }
