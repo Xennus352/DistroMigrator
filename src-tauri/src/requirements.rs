@@ -172,7 +172,12 @@ fn known_windows_program(name: &str) -> Option<PathBuf> {
                 .join("WindowsApps")
                 .join("winget.exe")
         }),
-        "scoop" => None,
+        "scoop" => env::var_os("USERPROFILE").map(|root| {
+            PathBuf::from(root)
+                .join("scoop")
+                .join("shims")
+                .join("scoop.cmd")
+        }),
         "choco" => env::var_os("ProgramData").map(|root| {
             PathBuf::from(root)
                 .join("chocolatey")
@@ -257,13 +262,13 @@ async fn windows_requirements() -> Vec<RequirementInfo> {
         (
             "scoop",
             "Scoop",
-            "User-level package manager; install manually after reviewing the official instructions.",
+            "User-level package manager for developer CLI tools; installs into your user profile with your permission.",
             false,
         ),
         (
             "choco",
             "Chocolatey",
-            "System package manager; install manually with administrator approval.",
+            "System package manager for Windows; installs with Administrator UAC permission.",
             false,
         ),
     ];
@@ -283,19 +288,15 @@ async fn windows_requirements() -> Vec<RequirementInfo> {
             installed,
             version: version.unwrap_or_default(),
             detail: if installed {
-                if id == "scoop" {
-                    "Ready to scan packages; automatic installation is disabled.".into()
-                } else {
-                    "Ready to scan and install packages.".into()
-                }
+                "Ready to scan and manage packages.".into()
             } else {
                 detail.into()
             },
-            installable: id == "winget",
+            installable: true,
             install_hint: if id == "choco" {
-                "Install manually from the official Chocolatey instructions after review.".into()
+                "Requests Windows Administrator UAC permission to install from community.chocolatey.org.".into()
             } else if id == "scoop" {
-                "Install manually from the official Scoop instructions after review.".into()
+                "Installs into your user profile from get.scoop.sh (no Administrator required).".into()
             } else {
                 "Installs into your user profile; no administrator approval is needed.".into()
             },
@@ -641,11 +642,18 @@ async fn install_winget() -> Result<RequirementInstallResult, String> {
 
 #[cfg(windows)]
 async fn install_scoop() -> Result<RequirementInstallResult, String> {
+    let script = "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force; Invoke-RestMethod -Uri 'https://get.scoop.sh' | Invoke-Expression; exit 0";
+    let (command_success, output) = run_command("powershell", &ps_args(script), 600).await?;
+    let success = command_success && windows_program("scoop").is_some();
     Ok(result(
         "scoop",
-        false,
-        "Scoop setup requires a manually reviewed installer. Automatic download-and-execute is disabled.",
-        "",
+        success,
+        if success {
+            "Scoop installed and ready in your user profile."
+        } else {
+            "Scoop installation did not complete. Check your internet connection and try again."
+        },
+        output,
     ))
 }
 
@@ -656,11 +664,24 @@ async fn install_scoop() -> Result<RequirementInstallResult, String> {
 
 #[cfg(windows)]
 async fn install_choco() -> Result<RequirementInstallResult, String> {
+    // Launch an elevated PowerShell process via Windows UAC (-Verb RunAs) so the user explicitly
+    // approves Administrator permission before installing Chocolatey into ProgramData.
+    let inner = "Set-ExecutionPolicy Bypass -Scope Process -Force; [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072; iex ((New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))";
+    let script = format!(
+        "$ErrorActionPreference='Stop'; $p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -PassThru -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-Command',\"{}\"; exit $p.ExitCode",
+        inner.replace('"', "`\"")
+    );
+    let (command_success, output) = run_command("powershell", &ps_args(&script), 600).await?;
+    let success = command_success && windows_program("choco").is_some();
     Ok(result(
         "choco",
-        false,
-        "Chocolatey setup requires a manually reviewed administrator installation. Automatic download-and-execute is disabled.",
-        "",
+        success,
+        if success {
+            "Chocolatey installed with Administrator permission and is ready."
+        } else {
+            "Chocolatey installation was cancelled or did not finish. Approve the Windows UAC prompt and retry."
+        },
+        output,
     ))
 }
 

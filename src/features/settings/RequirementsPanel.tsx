@@ -1,17 +1,20 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import {
   ArrowClockwiseIcon,
   CheckCircleIcon,
   DownloadSimpleIcon,
+  ShieldCheckIcon,
   WarningCircleIcon,
 } from "@phosphor-icons/react";
 import type { RequirementsState } from "../../hooks/useRequirements";
+import type { RequirementInfo } from "../../types";
 import { LiquidPanel } from "../liquid-edges/LiquidPanel";
 import { useStaggerIn } from "../motion/useStaggerIn";
 import { useI18n } from "../../i18n/I18nContext";
 
 export function RequirementsPanel({ requirements }: { requirements: RequirementsState }) {
   const { t } = useI18n();
+  const [pendingApproval, setPendingApproval] = useState<RequirementInfo | null>(null);
   const {
     requirements: items,
     loading,
@@ -94,7 +97,7 @@ export function RequirementsPanel({ requirements }: { requirements: Requirements
             {!item.installed && item.installable ? (
               <button
                 className="button button-quiet"
-                onClick={() => void installOne(item.id)}
+                onClick={() => setPendingApproval(item)}
                 disabled={busy}
                 title={item.installHint}
               >
@@ -124,6 +127,50 @@ export function RequirementsPanel({ requirements }: { requirements: Requirements
           )
         )}
       </div>
+
+      {pendingApproval && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Confirm ${pendingApproval.name} installation`}
+          style={{
+            marginTop: 14,
+            padding: "14px 16px",
+            borderRadius: 14,
+            border: "1px solid var(--border-subtle)",
+            background: "var(--surface-elevated)",
+            display: "grid",
+            gap: 10,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <ShieldCheckIcon size={18} weight="bold" />
+            <strong>Permission required to install {pendingApproval.name}</strong>
+          </div>
+          <p style={{ margin: 0, fontSize: "0.875rem", opacity: 0.85 }}>
+            {pendingApproval.installHint || pendingApproval.detail}
+          </p>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button
+              className="button button-primary"
+              disabled={busy}
+              onClick={() => {
+                const target = pendingApproval;
+                setPendingApproval(null);
+                void installOne(target.id);
+              }}
+            >
+              Allow &amp; Install {pendingApproval.name}
+            </button>
+            <button
+              className="button button-quiet"
+              onClick={() => setPendingApproval(null)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
 
       {lastResult && (
         <p

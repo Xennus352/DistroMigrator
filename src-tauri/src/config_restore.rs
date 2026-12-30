@@ -8,14 +8,76 @@ use std::{
 use crate::models::BackupDocument;
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 
+fn is_reserved_windows_name(segment: &str) -> bool {
+    let base = segment.split('.').next().unwrap_or(segment);
+    matches!(
+        base.to_ascii_uppercase().as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
+fn ensure_no_symlink_or_reparse(path: &Path) -> Result<(), String> {
+    let meta = fs::symlink_metadata(path)
+        .map_err(|error| format!("Cannot inspect {}: {error}", path.display()))?;
+    if meta.file_type().is_symlink() {
+        return Err(format!(
+            "Refusing to traverse symlink at {}.",
+            path.display()
+        ));
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+            return Err(format!(
+                "Refusing to traverse Windows junction/reparse point at {}.",
+                path.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn relative_path(raw: &str) -> Result<PathBuf, String> {
+    if raw.is_empty()
+        || raw.starts_with("\\\\")
+        || raw.starts_with("//")
+        || raw.chars().any(|c| c.is_control() || c == '\0')
+    {
+        return Err(format!("Unsafe configuration path: {raw}"));
+    }
     let normalized = raw.replace('\\', "/");
     if normalized.is_empty()
         || normalized.starts_with('/')
         || normalized.contains(':')
-        || normalized
-            .split('/')
-            .any(|part| part.is_empty() || matches!(part, "." | ".."))
+        || normalized.split('/').any(|part| {
+            part.is_empty()
+                || matches!(part, "." | "..")
+                || part.ends_with(['.', ' '])
+                || is_reserved_windows_name(part)
+        })
     {
         return Err(format!("Unsafe configuration path: {raw}"));
     }
@@ -49,6 +111,12 @@ pub fn extract_to_staging(document: &BackupDocument, destination: &str) -> Resul
     {
         return Err("The configuration data is not from a supported DistroMigrator backup.".into());
     }
+    if destination.starts_with("\\\\") || destination.starts_with("//") {
+        return Err(
+            "Network UNC and device paths are not allowed as extraction destinations.".into(),
+        );
+    }
+    ensure_no_symlink_or_reparse(Path::new(destination))?;
     let root = fs::canonicalize(destination)
         .map_err(|error| format!("Cannot open destination: {error}"))?;
     if !root.is_dir() {
@@ -154,6 +222,11 @@ mod tests {
             "/etc/passwd",
             "C:\\Windows\\file",
             "a\\..\\b",
+            "\\\\server\\share\\file",
+            "//server/share/file",
+            "folder/CON.txt",
+            "folder/NUL",
+            "bad\0path",
         ] {
             assert!(relative_path(path).is_err(), "{path}");
         }
